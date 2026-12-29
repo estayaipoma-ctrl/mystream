@@ -136,6 +136,7 @@ Bande-annonce|Trailer|Tráiler|Trailer|Trailer|Trailer
 Clique sur une étoile|Click a star|Pulsa una estrella|Clica numa estrela|Klick auf einen Stern|Clicca su una stella
 Où le regarder|Where to watch|Dónde verla|Onde ver|Wo es läuft|Dove guardarlo
 Pas dans tes applis, mais dispo ici :|Not on your apps, but available here:|No está en tus apps, pero sí aquí:|Não está nas tuas apps, mas está aqui:|Nicht in deinen Apps, aber hier:|Non è nelle tue app, ma lo trovi qui:
+Pas compris dans tes abonnements, mais dispo ici :|Not included in your subscriptions, but available here:|No está incluida en tus suscripciones, pero sí aquí:|Não está incluído nas tuas subscrições, mas está aqui:|Nicht in deinen Abos enthalten, aber hier:|Non è compreso nei tuoi abbonamenti, ma lo trovi qui:
 Dans les autres pays|In other countries|En otros países|Noutros países|In anderen Ländern|Negli altri paesi
 De|By|De|De|Von|Di
 Avec|With|Con|Com|Mit|Con

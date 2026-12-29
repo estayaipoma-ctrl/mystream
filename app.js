@@ -64,11 +64,15 @@ async function loadPlats() {
     if (!g.ids.includes(p.provider_id)) g.ids.push(p.provider_id);
     for (const c of at) { g.regions[c] = g.regions[c] || []; if (!g.regions[c].includes(p.provider_id)) g.regions[c].push(p.provider_id); }
   }
+  S = [...m.values()].filter(p => SHOP.test(p.name));
   P = [...m.values()].filter(p => !SHOP.test(p.name)).sort((x, y) => x.rank - y.rank);
   W = [...w.values()].sort((x, y) => x.name.localeCompare(y.name, I18N.lang));
   side();
 }
-let W = [];
+let W = [], S = [];
+// Boutiques accessibles dans une appli : abonné à Prime, on peut aussi louer sur Amazon Video, etc.
+const LINK = [[/^amazon prime video/i, /^amazon video$/i], [/^canal\+/i, /^canal vod$/i], [/^apple tv(\+| plus)?$/i, /^apple tv store$|^apple itunes$/i], [/^youtube/i, /^youtube$/i], [/^arte$/i, /^arte vod$/i], [/^rakuten/i, /^rakuten tv$/i]];
+const stores = l => S.filter(b => l.some(p => LINK.some(([a, c]) => a.test(p.name) && c.test(b.name))));
 const mine = () => [...P, ...W].filter(p => D.plats.includes(p.key));
 // Pays d'une plateforme étrangère : les grands d'abord, pour les noms et les recherches.
 const BIG = ['US', 'GB', 'CA', 'BE', 'CH', 'ES', 'DE', 'IT', 'JP'];
@@ -91,22 +95,22 @@ function where(wp) {
     if (!m.has(g.key)) m.set(g.key, { ...g, k: new Set() });
     m.get(g.key).k.add(k);
   }
-  const lab = g => {
+  const shop = new Set(stores(mine()).map(b => b.key)), lab = g => {
     const h = x => g.k.has(x), free = h('free') || h('ads'), inc = free || h('flatrate');
     const how = h('free') ? 'sans abonnement' : h('ads') && !h('flatrate') ? 'avec pubs' : h('flatrate') ? 'abonnement' : h('rent') && h('buy') ? 'location ou achat' : h('rent') ? 'location' : 'achat';
-    return { ...g, free: free && !(h('flatrate') && !h('free')), how, inc, mine: inc && D.plats.includes(g.key) };
+    return { ...g, free: free && !(h('flatrate') && !h('free')), how, inc, mine: inc && D.plats.includes(g.key), store: !inc && shop.has(g.key) };
   }, all = [...m.values()].map(lab);
   // Ses plateformes étrangères : on regarde dans leurs pays à elles.
   for (const p of W) if (D.plats.includes(p.key)) for (const c of homes(p)) {
     const o = wp?.results?.[c], k = new Set(['flatrate', 'free', 'ads'].filter(x => (o?.[x] || []).some(y => p.ids.includes(y.provider_id))));
     if (k.size) { all.push({ ...lab({ ...p, k }), land: c }); break; }
   }
-  all.sort((a, b) => (b.mine - a.mine) || (b.free - a.free) || (b.inc - a.inc));
+  all.sort((a, b) => (b.mine - a.mine) || (b.free - a.free) || (b.inc - a.inc) || (b.store - a.store));
   return { all, ok: all.filter(g => g.mine) };
 }
 // Gratuit, Abonnement (inclus dans une formule) ou Payant (à louer ou acheter en plus).
 const tag = g => g.free ? 'Gratuit' : g.inc ? 'Abonnement' : 'Payant';
-const label = (g, long) => `<span class="lab ${g.mine ? 'mine' : ''}" title="${esc(`${g.name} : ${tag(g).toLowerCase()}${g.how === 'abonnement' ? '' : ', ' + g.how}`)}"><img src="${img(g.logo, 'w92')}" alt=""><span class="nm">${esc(g.name)}</span><i class="${g.free ? 'fr' : g.inc ? 'ab' : ''}">${tag(g)}${long && g.how !== 'abonnement' ? ' · ' + g.how : ''}</i>${g.land ? flag(g.land) + (long ? `<span data-raw>${esc(land(g.land))}</span>` : '') : ''}</span>`;
+const label = (g, long) => `<span class="lab ${g.mine || g.store ? 'mine' : ''}" title="${esc(`${g.name} : ${tag(g).toLowerCase()}${g.how === 'abonnement' ? '' : ', ' + g.how}`)}"><img src="${img(g.logo, 'w92')}" alt=""><span class="nm">${esc(g.name)}</span><i class="${g.free ? 'fr' : g.inc ? 'ab' : ''}">${tag(g)}${long && g.how !== 'abonnement' ? ' · ' + g.how : ''}</i>${g.land ? flag(g.land) + (long ? `<span data-raw>${esc(land(g.land))}</span>` : '') : ''}</span>`;
 // Où c'est inclus ailleurs dans le monde, une ligne par plateforme : les siennes d'abord, puis les plus répandues.
 function abroad(wp) {
   const m = new Map();
@@ -143,7 +147,7 @@ const eye = new IntersectionObserver(es => es.forEach(async e => {
   const c = e.target; eye.unobserve(c);
   const [type, id] = c.dataset.card.split(':'), w = await whereOf(type, id);
   c.querySelector('.wh').innerHTML = labels(w, 2);
-  c.classList.toggle('off', !w.ok.length);
+  c.classList.toggle('off', !w.ok.length && !(cur?.name === 'home' && D.filt.p.includes('rent') && w.all.some(g => g.store)));
 }), { root: view, rootMargin: '500px 300px' });
 new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.nodeType === 1) (n.matches('.card[data-card]') ? [n] : n.querySelectorAll('.card[data-card]')).forEach(c => eye.observe(c)); }))).observe(view, { childList: true, subtree: true });
 const skel = n => `<div class="row sk">${'<div class="card"><div class="poster"></div></div>'.repeat(n)}</div>`;
@@ -191,14 +195,15 @@ function setFilt(k, v) {
   if (k === 'open') f.open = !f.open;
   else if (k === 'clear') D.filt = { p: [], pl: [], g: [], e: '', d: '', x: [], open: f.open };
   else if (k === 'e' || k === 'd') f[k] = f[k] === v ? '' : v;
-  // Un seul prix à la fois. « Gratuit » et « À louer » cherchent hors de ses applis, donc ils les décochent.
-  else if (k === 'p') { f.p = f.p.includes(v) ? [] : [v]; if (f.p[0] && v !== 'abo') f.pl = []; }
-  else { f[k] = sw(f[k], v); if (k === 'pl' && f.p[0] !== 'abo') f.p = []; }
+  // « Gratuit » et « À louer » s'excluent, mais chacun se combine avec ses applis.
+  else if (k === 'p') { const o = { free: 'rent', rent: 'free' }[v]; f.p = sw(f.p, v).filter(x => f.p.includes(v) || x !== o); }
+  else f[k] = sw(f[k], v);
   save();
 }
 // Une demande par sorte (films, séries) et par type de prix, mélangées sans doublon.
 async function filtered(extra = () => ({}), page = 1) {
-  const f = D.filt, reqs = [], pl = myPl();
+  const f = D.filt, reqs = [], pl = myPl(), free = f.p.includes('free'), rent = f.p.includes('rent');
+  const base = pl.length ? pl : f.p.includes('abo') ? mine() : null, shops = base ? stores(base) : [], keys = new Set((base || []).map(p => p.key)), skeys = new Set(shops.map(b => b.key));
   for (const type of kinds()) {
     const q = { ...extra(type), page }, day = type === 'tv' ? 'first_air_date' : 'primary_release_date';
     const g = FG.filter(x => f.g.includes(x[0])).map(x => gid(x, type)).filter(Boolean);
@@ -210,16 +215,19 @@ async function filtered(extra = () => ({}), page = 1) {
     if (e) { if (e[2]) q[day + '.gte'] = e[2]; if (e[3]) q[day + '.lte'] = e[3]; }
     if (d) { q['with_runtime.gte'] = d[2] || 40; if (d[3]) q['with_runtime.lte'] = d[3]; }
     if (f.x.includes('top')) { q['vote_average.gte'] = 7; q['vote_count.gte'] = Math.max(q['vote_count.gte'] || 0, 100); }
-    if (pl.length || f.p.includes('abo')) reqs.push([type, q, pl.length ? groups(pl) : myIds(), '']);
-    for (const [k, m, tag] of [['free', 'free|ads', 'Gratuit'], ['rent', 'rent|buy', 'À louer']]) if (f.p.includes(k)) reqs.push([type, { ...q, watch_region: REGION, with_watch_monetization_types: m, ...(k === 'rent' ? { without_watch_providers: P.flatMap(p => p.ids).join('|') } : {}) }, '', tag]);
+    if (rent) {
+      if (!base) reqs.push([type, { ...q, watch_region: REGION, with_watch_monetization_types: 'rent|buy', without_watch_providers: P.flatMap(p => p.ids).join('|') }, '', '']);
+      else if (shops.length) reqs.push([type, { ...q, without_watch_providers: mine().filter(p => !p.away).flatMap(p => p.ids).join('|') }, [{ region: REGION, ids: shops.flatMap(b => b.ids).join('|') }], '']);
+    } else if (base) reqs.push([type, q, base.length ? groups(base) : myIds(), '']);
+    else if (free) reqs.push([type, { ...q, watch_region: REGION, with_watch_monetization_types: 'free|ads' }, '', '']);
     if (!pl.length && !f.p.length) reqs.push([type, q, '', '']);
   }
   const got = await Promise.all(reqs.map(async x => { const r = await discover(x[0], x[1], x[2]); return { ...r, items: page > r.pages ? [] : r.items.map(t => ({ ...t, src: x[3] })) }; }));
   // TMDB répond « peut aussi se louer » ou « a une offre gratuite quelque part » : on garde ce qui l'est vraiment.
-  if (f.p[0] === 'free' || f.p[0] === 'rent') for (const l of got) {
-    const w = await Promise.all(l.items.map(t => whereOf(t.type, t.id)));
-    l.items = l.items.filter((t, i) => f.p[0] === 'free' ? w[i].all.some(g => g.free) : w[i].all.length && !w[i].all.some(g => g.inc));
-  }
+  // Avec ses applis : payant dedans et pas déjà compris dans un de ses abonnements.
+  const keep = w => rent ? base ? !w.ok.length && w.all.some(g => skeys.has(g.key) && !g.inc) : w.all.length && !w.all.some(g => g.inc)
+    : w.all.some(g => g.free && (!base || keys.has(g.key)));
+  if (free || rent) for (const l of got) { const w = await Promise.all(l.items.map(t => whereOf(t.type, t.id))); l.items = l.items.filter((t, i) => keep(w[i])); }
   const items = [], had = new Set();
   for (let i = 0; i < 20; i++) for (const l of got) { const t = l.items[i]; if (t && !had.has(tkey(t)) && !(f.x.includes('fresh') && D.seen[tkey(t)])) { had.add(tkey(t)); items.push(t); } }
   return { items, pages: Math.max(0, ...got.map(x => x.pages)), total: got.reduce((n, x) => n + x.total, 0) };
@@ -256,7 +264,7 @@ const pages = {
         grid.insertAdjacentHTML('beforeend', l.map(t => card(t)).join(''));
         if (page === 1) {
           // TMDB plafonne son compteur : au-delà, le chiffre ne veut rien dire.
-          $('#tot').textContent = r.total && r.total < 10000 && D.filt.p[0] !== 'free' ? r.total.toLocaleString(I18N.lang) + ' titres' : '';
+          $('#tot').textContent = r.total && r.total < 10000 && !D.filt.p.includes('free') ? r.total.toLocaleString(I18N.lang) + ' titres' : '';
           const pool = l.filter(t => t.back && t.over && !D.seen[tkey(t)]).slice(0, 12), t = pool[Math.floor(Math.random() * pool.length)];
           if (t && $('#hero')) whereOf(t.type, t.id).then(w => { if (live()) $('#hero').innerHTML = hero(t, `<button class="btn main" data-open="${tkey(t)}">Plus d'infos</button>${listBtn(t)}${togBtn('seen', tkey(t))}`, w); });
         }
@@ -367,7 +375,7 @@ const pages = {
     const cast = (x.credits?.cast || []).slice(0, 8).map(c => c.name).join(', ');
     const boss = type === 'tv' ? (x.created_by || []).map(c => c.name) : (x.credits?.crew || []).filter(c => c.job === 'Director').map(c => c.name);
     view.innerHTML = hero(t, `${rnd ? `<button class="btn main" data-rnd="${rnd}">Un autre au hasard</button>` : ''}${v ? `<button class="btn" data-trailer="${esc(v.key)}">Bande-annonce</button>` : ''}${listBtn(t)}${togBtn('seen', k)}${togBtn('likes', k)}`)
-      + `<section class="rate"><h2>Ta note</h2>${stars(k)}<small>${D.notes[k] ? D.notes[k] + ' sur 5' : 'Clique sur une étoile'}</small></section><section><h2>Où le regarder</h2>${w.all.length ? `${w.ok.length ? '' : '<p class="lead">Pas dans tes applis, mais dispo ici :</p>'}<div class="labs">${labels(w, 99, true)}</div>` : '<p class="lead">Pas dispo en streaming pour le moment (${land(REGION)}).</p>'}</section>
+      + `<section class="rate"><h2>Ta note</h2>${stars(k)}<small>${D.notes[k] ? D.notes[k] + ' sur 5' : 'Clique sur une étoile'}</small></section><section><h2>Où le regarder</h2>${w.all.length ? `${w.ok.length ? '' : `<p class="lead">${w.all.some(g => g.store) ? 'Pas compris dans tes abonnements, mais dispo ici :' : 'Pas dans tes applis, mais dispo ici :'}</p>`}<div class="labs">${labels(w, 99, true)}</div>` : `<p class="lead">Pas dispo en streaming pour le moment (${land(REGION)}).</p>`}</section>
       ${far.length ? `<section><details ${w.all.some(g => g.inc) ? '' : 'open'}><summary>Dans les autres pays (${far.length} plateforme${far.length > 1 ? 's' : ''})</summary><div class="far">${far.slice(0, 25).map(g => { const at = [...g.at].sort((a, b) => (BIG.indexOf(a) + 1 || 99) - (BIG.indexOf(b) + 1 || 99) || land(a).localeCompare(land(b), I18N.lang)); return `<div><img src="${img(g.logo, 'w92')}" alt=""><span><b>${esc(g.name)}</b> <i class="${g.paid ? 'ab' : 'fr'}">${g.paid ? 'Abonnement' : 'Gratuit'}</i><small>${at.slice(0, 4).map(c => `<span class="ct1" data-raw>${flag(c)}${esc(land(c))}</span>`).join('')}${at.length > 4 ? `<span title="${esc(at.slice(4).map(land).join(', '))}">et ${at.length - 4} autres pays</span>` : ''}</small></span></div>`; }).join('')}</div></details></section>` : ''}
       ${t.over.length > 190 ? `<section style="max-width:72ch">${esc(t.over)}</section>` : ''}
       ${boss.length || cast ? `<section class="cast">${boss.length ? `<div><b>De</b> ${esc(boss.join(', '))}</div>` : ''}${cast ? `<div><b>Avec</b> ${esc(cast)}</div>` : ''}</section>` : ''}
@@ -592,8 +600,6 @@ async function start() {
   if (D.ver && D.ver !== version) setTimeout(() => toast(`MyStream s'est mise à jour (version ${version})`), 1500);
   if (D.ver !== version) { D.ver = version; save(); }
   I18N.set(D.lang); theme(); Cloud.stamp();
-  if (D.filt.p.length > 1) D.filt.p = D.filt.p.slice(-1);
-  if (['free', 'rent'].includes(D.filt.p[0])) D.filt.pl = [];
   document.documentElement.style.setProperty('--a', D.accent);
   if (!r.hasKey) return go('key');
   try { await loadPlats(); } catch (e) { if (e.message === 'CLE') return go('key'); view.innerHTML = empty('Oups, ça a coincé', errText(e), '<button class="btn main" data-retry>Réessayer</button>'); return; }
