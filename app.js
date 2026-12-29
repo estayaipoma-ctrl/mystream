@@ -5,8 +5,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const img = (p, w) => p ? `https://image.tmdb.org/t/p/${w}${p}` : '';
 // Pays : celui choisi dans les réglages, sinon celui du fuseau horaire de l'appareil (aucune position demandée).
 let REGION = 'FR', AUTO = 'FR', LANDS = [];
-const NAMES = new Intl.DisplayNames('fr', { type: 'region' });
-const land = c => { try { return NAMES.of(c); } catch { return c; } };
+const api = (p, q = {}) => ms.api(p, { language: I18N.tmdb, ...q });
+const land = c => { try { return I18N.names.of(c); } catch { return c; } };
 function detect(codes) {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   for (const c of codes) { try { const l = new Intl.Locale('und-' + c); if ((l.getTimeZones ? l.getTimeZones() : l.timeZones || []).includes(tz)) return c; } catch {} }
@@ -15,7 +15,7 @@ function detect(codes) {
 }
 
 // Données gardées sur le PC. plats : clés des plateformes cochées.
-let D = { plats: [], list: {}, seen: {}, likes: {}, nope: {}, notes: {}, hk: 'all', filt: { p: [], pl: [], g: [], e: '', d: '', x: [], open: false }, region: '', kind: 'movie', accent: '#ffb224', only: true, ready: false };
+let D = { plats: [], list: {}, seen: {}, likes: {}, nope: {}, notes: {}, hk: 'all', filt: { p: [], pl: [], g: [], e: '', d: '', x: [], open: false }, region: '', lang: '', kind: 'movie', accent: '#ffb224', only: true, ready: false };
 let P = [];               // plateformes regroupées : {key,name,logo,ids,rank,extra,link}
 let byId = new Map();     // identifiant TMDB -> plateforme
 let hist = [], cur = null, token = 0;
@@ -32,11 +32,11 @@ const baseName = n => n.replace(/\s+(standard |basic )?with ads$/i, '').replace(
 const SHOP = /^(amazon video|google play|microsoft store|apple itunes|rakuten tv|youtube|premiere max)$|store|\bvod\b/i;
 async function loadPlats() {
   if (!LANDS.length) {
-    LANDS = (await ms.api('/watch/providers/regions')).results.map(x => x.iso_3166_1);
-    AUTO = detect(LANDS); LANDS.sort((x, y) => land(x).localeCompare(land(y), 'fr'));
+    LANDS = (await api('/watch/providers/regions')).results.map(x => x.iso_3166_1);
+    AUTO = detect(LANDS); LANDS.sort((x, y) => land(x).localeCompare(land(y), I18N.lang));
   }
   REGION = LANDS.includes(D.region) ? D.region : AUTO;
-  const [a, b, wa, wb] = await Promise.all([{ watch_region: REGION }, {}].flatMap(q => ['movie', 'tv'].map(t => ms.api('/watch/providers/' + t, q))));
+  const [a, b, wa, wb] = await Promise.all([{ watch_region: REGION }, {}].flatMap(q => ['movie', 'tv'].map(t => api('/watch/providers/' + t, q))));
   const m = new Map(); byId = new Map();
   for (const p of [...a.results, ...b.results]) {
     const name = baseName(p.provider_name), key = name.toLowerCase();
@@ -57,14 +57,14 @@ async function loadPlats() {
     for (const c of at) { g.regions[c] = g.regions[c] || []; if (!g.regions[c].includes(p.provider_id)) g.regions[c].push(p.provider_id); }
   }
   P = [...m.values()].filter(p => !SHOP.test(p.name)).sort((x, y) => x.rank - y.rank);
-  W = [...w.values()].sort((x, y) => x.name.localeCompare(y.name, 'fr'));
+  W = [...w.values()].sort((x, y) => x.name.localeCompare(y.name, I18N.lang));
   side();
 }
 let W = [];
 const mine = () => [...P, ...W].filter(p => D.plats.includes(p.key));
 // Pays d'une plateforme étrangère : les grands d'abord, pour les noms et les recherches.
 const BIG = ['US', 'GB', 'CA', 'BE', 'CH', 'ES', 'DE', 'IT', 'JP'];
-const homes = p => Object.keys(p.regions).sort((a, b) => (BIG.indexOf(a) + 1 || 99) - (BIG.indexOf(b) + 1 || 99) || land(a).localeCompare(land(b), 'fr'));
+const homes = p => Object.keys(p.regions).sort((a, b) => (BIG.indexOf(a) + 1 || 99) - (BIG.indexOf(b) + 1 || 99) || land(a).localeCompare(land(b), I18N.lang));
 // TMDB ne cherche que dans un pays à la fois : on regroupe les plateformes par pays.
 function groups(l) {
   const g = {};
@@ -96,7 +96,7 @@ function where(wp) {
   all.sort((a, b) => (b.mine - a.mine) || (b.free - a.free) || (b.inc - a.inc));
   return { all, ok: all.filter(g => g.mine) };
 }
-const label = (g, long) => `<span class="lab ${g.mine ? 'mine' : ''}" title="${esc(`${g.name} : ${g.free ? 'gratuit' : 'payant'}, ${g.how}`)}"><img src="${img(g.logo, 'w92')}" alt=""><span class="nm">${esc(g.name)}</span><i class="${g.free ? 'fr' : ''}">${g.free ? 'Gratuit' : 'Payant'}${long ? ' · ' + g.how : ''}${g.land ? ' · ' + (long ? esc(land(g.land)) : g.land) : ''}</i></span>`;
+const label = (g, long) => `<span class="lab ${g.mine ? 'mine' : ''}" title="${esc(`${g.name} : ${g.free ? 'gratuit' : 'payant'}, ${g.how}`)}"><img src="${img(g.logo, 'w92')}" alt=""><span class="nm">${esc(g.name)}</span><i class="${g.free ? 'fr' : ''}">${g.free ? 'Gratuit' : 'Payant'}${long ? ' · ' + g.how : ''}</i>${g.land ? flag(g.land) + (long ? `<span data-raw>${esc(land(g.land))}</span>` : '') : ''}</span>`;
 // Où c'est inclus ailleurs dans le monde, une ligne par plateforme : les siennes d'abord, puis les plus répandues.
 function abroad(wp) {
   const m = new Map();
@@ -109,7 +109,7 @@ function abroad(wp) {
   return [...m.values()].sort((a, b) => D.plats.includes(b.key) - D.plats.includes(a.key) || b.at.size - a.at.size);
 }
 const labels = (w, n, long) => w.all.length ? w.all.slice(0, n).map(g => label(g, long)).join('') + (w.all.length > n ? `<span class="lab more">+${w.all.length - n}</span>` : '') : '<span class="lab none">Pas en streaming</span>';
-const whereOf = (type, id) => ms.api(`/${type}/${id}/watch/providers`).then(where).catch(() => where(null));
+const whereOf = (type, id) => api(`/${type}/${id}/watch/providers`).then(where).catch(() => where(null));
 
 /* ---------- Titres ---------- */
 const norm = (x, type) => ({
@@ -146,7 +146,7 @@ async function discover(type, extra = {}, ids = myIds()) {
   }
   if (ids) Object.assign(q, { watch_region: ids[0].region, with_watch_providers: ids[0].ids });
   if (q.page > 500) return { items: [], pages: 0, total: 0 };
-  const r = await ms.api('/discover/' + type, q);
+  const r = await api('/discover/' + type, q);
   return { items: r.results.map(x => norm(x, type)), pages: Math.min(r.total_pages, 500), total: r.total_results || 0 };
 }
 const ids = () => D.only ? myIds() : '';
@@ -225,7 +225,7 @@ const pages = {
     if (!arg) arg = cur.arg = { n: 1, s: 0 };
     const w = { all: 'films et séries', movie: 'films', tv: 'séries' }[D.hk], few = nFilt() > 0;
     view.innerHTML = filtBar() + (few ? '' : `<div id="hero"></div><section id="new"><h2>Sortis récemment</h2>${skel(7)}</section>`)
-      + `<section id="cat"><h2>${few ? 'Avec tes filtres' : `Tous les ${w}`} <small id="tot"></small></h2><div class="chips">${SORTS.map((x, i) => `<button class="chip ${arg.s === i ? 'on' : ''}" data-sort="${i}">${x[0]}</button>`).join('')}</div><div class="grid"></div><div id="end">${skel(7)}</div></section>`;
+      + `<section id="cat"><h2>${few ? 'Avec tes filtres' : `${D.hk === 'tv' ? 'Toutes' : 'Tous'} les ${w}`} <small id="tot"></small></h2><div class="chips">${SORTS.map((x, i) => `<button class="chip ${arg.s === i ? 'on' : ''}" data-sort="${i}">${x[0]}</button>`).join('')}</div><div class="grid"></div><div id="end">${skel(7)}</div></section>`;
     const grid = view.querySelector('#cat .grid'), end = $('#end'), had = new Set();
     let page = 0, busy = false, done = false;
     const more = async () => {
@@ -239,7 +239,7 @@ const pages = {
         grid.insertAdjacentHTML('beforeend', l.map(t => card(t)).join(''));
         if (page === 1) {
           // TMDB plafonne son compteur : au-delà, le chiffre ne veut rien dire.
-          $('#tot').textContent = r.total && r.total < 10000 ? r.total.toLocaleString('fr-FR') + ' titres' : '';
+          $('#tot').textContent = r.total && r.total < 10000 ? r.total.toLocaleString(I18N.lang) + ' titres' : '';
           const pool = l.filter(t => t.back && t.over && !D.seen[tkey(t)]).slice(0, 12), t = pool[Math.floor(Math.random() * pool.length)];
           if (t && $('#hero')) whereOf(t.type, t.id).then(w => { if (live()) $('#hero').innerHTML = hero(t, `<button class="btn main" data-open="${tkey(t)}">Plus d'infos</button>${listBtn(t)}${togBtn('seen', tkey(t))}`, w); });
         }
@@ -285,7 +285,7 @@ const pages = {
     view.innerHTML = `<h1 class="head" style="font-size:28px">Pour toi</h1><p class="lead">Calculé avec tes notes, ce que t'as adoré, vu ou mis dans ta liste.</p>${skel(7)}`;
     const score = new Map();
     await Promise.all(src.map(async s => {
-      const r = await ms.api(`/${s.type}/${s.id}/recommendations`).catch(() => ({ results: [] }));
+      const r = await api(`/${s.type}/${s.id}/recommendations`).catch(() => ({ results: [] }));
       r.results.forEach((x, i) => {
         const t = norm(x, s.type), k = tkey(t);
         if (D.seen[k] || D.nope[k] || D.likes[k] || D.list[k]) return;
@@ -330,7 +330,7 @@ const pages = {
   },
   async search({ q }, live) {
     view.innerHTML = skel(7);
-    const r = await ms.api('/search/multi', { query: q, include_adult: 'false' });
+    const r = await api('/search/multi', { query: q, include_adult: 'false' });
     const got = await withWhere(r.results.filter(x => x.media_type === 'movie' || x.media_type === 'tv').map(x => norm(x)));
     if (!live()) return;
     if (!got.length) { view.innerHTML = empty(`Rien trouvé pour « ${esc(q)} »`, "Vérifie l'orthographe ou essaie le titre original."); return; }
@@ -341,28 +341,29 @@ const pages = {
   async title({ k }, live) {
     const [type, id] = k.split(':');
     view.innerHTML = '<div class="hero"></div>' + skel(7);
-    const x = await ms.api(`/${type}/${id}`, { append_to_response: 'videos,credits,recommendations,watch/providers', include_video_language: 'fr,en' });
+    const x = await api(`/${type}/${id}`, { append_to_response: 'videos,credits,recommendations,watch/providers', include_video_language: I18N.lang + ',en' });
     if (!live()) return;
     const t = { ...norm(x, type), dur: type === 'tv' ? `${x.number_of_seasons} saison${x.number_of_seasons > 1 ? 's' : ''}` : x.runtime ? `${Math.floor(x.runtime / 60)} h ${String(x.runtime % 60).padStart(2, '0')}` : '', gen: x.genres.map(g => g.name).join(', ') };
     store.set(k, t);
     const w = where(x['watch/providers']), far = abroad(x['watch/providers']);
-    const v = (x.videos?.results || []).filter(v => v.site === 'YouTube' && /trailer|teaser/i.test(v.type)).sort((a, b) => (b.iso_639_1 === 'fr') - (a.iso_639_1 === 'fr') || (b.type === 'Trailer') - (a.type === 'Trailer'))[0];
+    const v = (x.videos?.results || []).filter(v => v.site === 'YouTube' && /trailer|teaser/i.test(v.type)).sort((a, b) => (b.iso_639_1 === I18N.lang) - (a.iso_639_1 === I18N.lang) || (b.type === 'Trailer') - (a.type === 'Trailer'))[0];
     const cast = (x.credits?.cast || []).slice(0, 8).map(c => c.name).join(', ');
     const boss = type === 'tv' ? (x.created_by || []).map(c => c.name) : (x.credits?.crew || []).filter(c => c.job === 'Director').map(c => c.name);
     view.innerHTML = hero(t, `${v ? `<button class="btn" data-trailer="${esc(v.key)}">Bande-annonce</button>` : ''}${listBtn(t)}${togBtn('seen', k)}${togBtn('likes', k)}`)
       + `<section class="rate"><h2>Ta note</h2>${stars(k)}<small>${D.notes[k] ? D.notes[k] + ' sur 5' : 'Clique sur une étoile'}</small></section><section><h2>Où le regarder</h2>${w.all.length ? `${w.ok.length ? '' : '<p class="lead">Pas dans tes applis, mais dispo ici :</p>'}<div class="labs">${labels(w, 99, true)}</div>` : '<p class="lead">Pas dispo en streaming pour le moment (${land(REGION)}).</p>'}</section>
-      ${far.length ? `<section><details ${w.all.some(g => g.inc) ? '' : 'open'}><summary>Dans les autres pays (${far.length} plateforme${far.length > 1 ? 's' : ''})</summary><div class="far">${far.slice(0, 25).map(g => { const at = [...g.at].map(land).sort((a, b) => a.localeCompare(b, 'fr')); return `<div><img src="${img(g.logo, 'w92')}" alt=""><span><b>${esc(g.name)}</b> <i class="${g.paid ? '' : 'fr'}">${g.paid ? 'Payant' : 'Gratuit'}</i><small title="${esc(at.join(', '))}">${esc(at.slice(0, 5).join(', '))}${at.length > 5 ? ` et ${at.length - 5} autres pays` : ''}</small></span></div>`; }).join('')}</div></details></section>` : ''}
+      ${far.length ? `<section><details ${w.all.some(g => g.inc) ? '' : 'open'}><summary>Dans les autres pays (${far.length} plateforme${far.length > 1 ? 's' : ''})</summary><div class="far">${far.slice(0, 25).map(g => { const at = [...g.at].sort((a, b) => (BIG.indexOf(a) + 1 || 99) - (BIG.indexOf(b) + 1 || 99) || land(a).localeCompare(land(b), I18N.lang)); return `<div><img src="${img(g.logo, 'w92')}" alt=""><span><b>${esc(g.name)}</b> <i class="${g.paid ? '' : 'fr'}">${g.paid ? 'Payant' : 'Gratuit'}</i><small>${at.slice(0, 4).map(c => `<span class="ct1" data-raw>${flag(c)}${esc(land(c))}</span>`).join('')}${at.length > 4 ? `<span title="${esc(at.slice(4).map(land).join(', '))}">et ${at.length - 4} autres pays</span>` : ''}</small></span></div>`; }).join('')}</div></details></section>` : ''}
       ${t.over.length > 190 ? `<section style="max-width:72ch">${esc(t.over)}</section>` : ''}
       ${boss.length || cast ? `<section class="cast">${boss.length ? `<div><b>De</b> ${esc(boss.join(', '))}</div>` : ''}${cast ? `<div><b>Avec</b> ${esc(cast)}</div>` : ''}</section>` : ''}
       ${x.recommendations?.results.length ? `<section><h2>Dans le même genre</h2><div class="row">${x.recommendations.results.map(r => card(norm(r, type))).join('')}</div></section>` : ''}`;
   },
   async settings() {
-    const box = p => { const on = D.plats.includes(p.key); return `<div class="plat ${on ? 'on' : ''}"><label><input type="checkbox" data-plat="${esc(p.key)}" ${on ? 'checked' : ''}><img src="${img(p.logo, 'w92')}" alt=""><span>${esc(p.name)}${p.away ? `<small>${esc(homes(p).slice(0, 3).map(land).join(', '))}${homes(p).length > 3 ? ` +${homes(p).length - 3}` : ''}</small>` : ''}</span></label></div>`; };
+    const box = p => { const on = D.plats.includes(p.key); return `<div class="plat ${on ? 'on' : ''}"><label><input type="checkbox" data-plat="${esc(p.key)}" ${on ? 'checked' : ''}><img src="${img(p.logo, 'w92')}" alt=""><span>${esc(p.name)}${p.away ? `<small>${homes(p).slice(0, 3).map(c => `<span class="ct1">${flag(c)}${esc(land(c))}</span>`).join('')}${homes(p).length > 3 ? `+${homes(p).length - 3}` : ''}</small>` : ''}</span></label></div>`; };
     const main = P.filter(p => !p.extra), ex = P.filter(p => p.extra);
     const cols = ['#ffb224', '#ff5d5d', '#4cc9f0', '#5ee08a', '#b794ff', '#ff8fc7'];
     view.innerHTML = `<div class="panel"><h1>Tes applis</h1><p class="lead">Coche celles que t'as. Les films et séries dispo dessus seront en couleur, les autres en gris avec l'appli où les trouver.</p>
       <label class="check"><input type="checkbox" id="only" ${D.only ? 'checked' : ''}> Dans Flow et Pour toi, proposer seulement ce qui est dans mes applis</label>
-      <label class="pays"><span>Ton pays</span><select id="pays"><option value="">Automatique (${esc(land(AUTO))})</option>${LANDS.map(c => `<option value="${c}" ${c === D.region ? 'selected' : ''}>${esc(land(c))}</option>`).join('')}</select></label>
+      <label class="pays"><span>Ton pays</span>${flag(REGION)}<select id="pays"><option value="">Automatique (${esc(land(AUTO))})</option>${LANDS.map(c => `<option value="${c}" ${c === D.region ? 'selected' : ''}>${esc(land(c))}</option>`).join('')}</select></label>
+      <label class="pays"><span>Langue</span><select id="lang"><option value="">Automatique (${I18N.LANGS[I18N.auto]})</option>${Object.entries(I18N.LANGS).map(([c, n]) => `<option data-raw value="${c}" ${c === D.lang ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       <div class="field"><input id="pf" type="search" placeholder="Trouver une plateforme" aria-label="Trouver une plateforme"></div>
       <div class="plats">${main.map(box).join('')}</div>
       ${ex.length ? `<details ${ex.some(p => D.plats.includes(p.key)) ? 'open' : ''}><summary>Chaînes en option chez Amazon, Apple… (${ex.length})</summary><div class="plats">${ex.map(box).join('')}</div></details>` : ''}
@@ -373,6 +374,7 @@ const pages = {
       <h2 class="head">Clé TMDB</h2><p class="lead">${ms.web ? 'Elle est enregistrée dans ce navigateur.' : 'Elle est enregistrée et chiffrée sur ton PC.'}</p><div class="acts" style="margin:0"><button class="btn" id="chkey">Changer de clé</button></div>` : ''}
       <p class="foot">Version ${esc(version)}. Les films, séries et affiches viennent de TMDB, et les disponibilités de JustWatch. Cette appli utilise l'API de TMDB mais n'est ni approuvée ni certifiée par TMDB.</p></div>`;
     $('#only').onchange = e => { D.only = e.target.checked; save(); };
+    $('#lang').onchange = async e => { D.lang = e.target.value; await save(); location.reload(); };
     $('#pays').onchange = async e => { D.region = e.target.value; save(); try { await loadPlats(); } catch (x) { return toast(errText(x)); } if (cur.name === 'settings') redo(); toast(`Catalogue réglé sur : ${land(REGION)}`); };
     $('#pf').oninput = e => { const s = e.target.value.toLowerCase(); if (s) view.querySelectorAll('.panel details').forEach(x => x.open = true); view.querySelectorAll('.plat').forEach(x => x.hidden = !x.textContent.toLowerCase().includes(s)); };
     if ($('#go')) $('#go').onclick = () => { if (!D.plats.length) return toast('Coche au moins une plateforme'); D.ready = true; save(); go('home'); };
@@ -494,6 +496,7 @@ async function start() {
   for (const k of ['linked', 'clips', 'sh', 'dry', 'auto', 'mute']) delete D[k];
   if (D.ver && D.ver !== version) setTimeout(() => toast(`MyStream s'est mise à jour (version ${version})`), 1500);
   if (D.ver !== version) { D.ver = version; save(); }
+  I18N.set(D.lang);
   document.documentElement.style.setProperty('--a', D.accent);
   if (!r.hasKey) return go('key');
   try { await loadPlats(); } catch (e) { if (e.message === 'CLE') return go('key'); view.innerHTML = empty('Oups, ça a coincé', errText(e), '<button class="btn main" data-retry>Réessayer</button>'); return; }
