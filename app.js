@@ -191,7 +191,9 @@ function setFilt(k, v) {
   if (k === 'open') f.open = !f.open;
   else if (k === 'clear') D.filt = { p: [], pl: [], g: [], e: '', d: '', x: [], open: f.open };
   else if (k === 'e' || k === 'd') f[k] = f[k] === v ? '' : v;
-  else f[k] = sw(f[k], v);
+  // Un seul prix à la fois. « Gratuit » et « À louer » cherchent hors de ses applis, donc ils les décochent.
+  else if (k === 'p') { f.p = f.p.includes(v) ? [] : [v]; if (f.p[0] && v !== 'abo') f.pl = []; }
+  else { f[k] = sw(f[k], v); if (k === 'pl' && f.p[0] !== 'abo') f.p = []; }
   save();
 }
 // Une demande par sorte (films, séries) et par type de prix, mélangées sans doublon.
@@ -209,10 +211,15 @@ async function filtered(extra = () => ({}), page = 1) {
     if (d) { q['with_runtime.gte'] = d[2] || 40; if (d[3]) q['with_runtime.lte'] = d[3]; }
     if (f.x.includes('top')) { q['vote_average.gte'] = 7; q['vote_count.gte'] = Math.max(q['vote_count.gte'] || 0, 100); }
     if (pl.length || f.p.includes('abo')) reqs.push([type, q, pl.length ? groups(pl) : myIds(), '']);
-    for (const [k, m, tag] of [['free', 'free|ads', 'Gratuit'], ['rent', 'rent|buy', 'À louer']]) if (f.p.includes(k)) reqs.push([type, { ...q, watch_region: REGION, with_watch_monetization_types: m }, '', tag]);
+    for (const [k, m, tag] of [['free', 'free|ads', 'Gratuit'], ['rent', 'rent|buy', 'À louer']]) if (f.p.includes(k)) reqs.push([type, { ...q, watch_region: REGION, with_watch_monetization_types: m, ...(k === 'rent' ? { without_watch_providers: P.flatMap(p => p.ids).join('|') } : {}) }, '', tag]);
     if (!pl.length && !f.p.length) reqs.push([type, q, '', '']);
   }
   const got = await Promise.all(reqs.map(async x => { const r = await discover(x[0], x[1], x[2]); return { ...r, items: page > r.pages ? [] : r.items.map(t => ({ ...t, src: x[3] })) }; }));
+  // TMDB répond « peut aussi se louer » ou « a une offre gratuite quelque part » : on garde ce qui l'est vraiment.
+  if (f.p[0] === 'free' || f.p[0] === 'rent') for (const l of got) {
+    const w = await Promise.all(l.items.map(t => whereOf(t.type, t.id)));
+    l.items = l.items.filter((t, i) => f.p[0] === 'free' ? w[i].all.some(g => g.free) : w[i].all.length && !w[i].all.some(g => g.inc));
+  }
   const items = [], had = new Set();
   for (let i = 0; i < 20; i++) for (const l of got) { const t = l.items[i]; if (t && !had.has(tkey(t)) && !(f.x.includes('fresh') && D.seen[tkey(t)])) { had.add(tkey(t)); items.push(t); } }
   return { items, pages: Math.max(0, ...got.map(x => x.pages)), total: got.reduce((n, x) => n + x.total, 0) };
@@ -249,7 +256,7 @@ const pages = {
         grid.insertAdjacentHTML('beforeend', l.map(t => card(t)).join(''));
         if (page === 1) {
           // TMDB plafonne son compteur : au-delà, le chiffre ne veut rien dire.
-          $('#tot').textContent = r.total && r.total < 10000 ? r.total.toLocaleString(I18N.lang) + ' titres' : '';
+          $('#tot').textContent = r.total && r.total < 10000 && D.filt.p[0] !== 'free' ? r.total.toLocaleString(I18N.lang) + ' titres' : '';
           const pool = l.filter(t => t.back && t.over && !D.seen[tkey(t)]).slice(0, 12), t = pool[Math.floor(Math.random() * pool.length)];
           if (t && $('#hero')) whereOf(t.type, t.id).then(w => { if (live()) $('#hero').innerHTML = hero(t, `<button class="btn main" data-open="${tkey(t)}">Plus d'infos</button>${listBtn(t)}${togBtn('seen', tkey(t))}`, w); });
         }
@@ -585,6 +592,8 @@ async function start() {
   if (D.ver && D.ver !== version) setTimeout(() => toast(`MyStream s'est mise à jour (version ${version})`), 1500);
   if (D.ver !== version) { D.ver = version; save(); }
   I18N.set(D.lang); theme(); Cloud.stamp();
+  if (D.filt.p.length > 1) D.filt.p = D.filt.p.slice(-1);
+  if (['free', 'rent'].includes(D.filt.p[0])) D.filt.pl = [];
   document.documentElement.style.setProperty('--a', D.accent);
   if (!r.hasKey) return go('key');
   try { await loadPlats(); } catch (e) { if (e.message === 'CLE') return go('key'); view.innerHTML = empty('Oups, ça a coincé', errText(e), '<button class="btn main" data-retry>Réessayer</button>'); return; }
