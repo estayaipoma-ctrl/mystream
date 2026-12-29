@@ -142,3 +142,4 @@ body{flex-direction:column-reverse;height:100dvh}
 .flag{display:inline-block;width:21px;height:14px;border-radius:3px;background:url(flags.png) 0 0/336px 238px;flex:none;vertical-align:-2px}
 .lab .flag{margin-left:1px}.ct1{display:inline-flex;align-items:center;gap:5px;margin-right:9px}
 @media(max-width:420px){#side>button{font-size:11px}}
+.lab i.ab,.far i.ab{color:#8ecbff}

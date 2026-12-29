@@ -24,6 +24,7 @@ Pas de réponse d'Internet. Vérifie ta connexion et réessaie.|No response from
 Le catalogue n'a pas répondu. Réessaie dans un instant.|The catalog didn't respond. Try again in a moment.|El catálogo no ha respondido. Inténtalo de nuevo en un momento.|O catálogo não respondeu. Tenta de novo daqui a pouco.|Der Katalog hat nicht geantwortet. Versuch es gleich noch mal.|Il catalogo non ha risposto. Riprova tra un attimo.
 Gratuit|Free|Gratis|Grátis|Gratis|Gratis
 Payant|Paid|De pago|Pago|Kostenpflichtig|A pagamento
+Abonnement|Subscription|Suscripción|Subscrição|Abo|Abbonamento
 gratuit|free|gratis|grátis|gratis|gratis
 payant|paid|de pago|pago|kostenpflichtig|a pagamento
 sans abonnement|no subscription|sin suscripción|sem subscrição|ohne Abo|senza abbonamento
@@ -195,6 +196,7 @@ Maintenant|Now|Ahora|Agora|Jetzt|Adesso
     [/^MyStream s'est mise à jour \(version (.+)\)$/, 'MyStream updated itself (version {1})', 'MyStream se ha actualizado (versión {1})', 'O MyStream atualizou-se (versão {1})', 'MyStream hat sich aktualisiert (Version {1})', 'MyStream si è aggiornato (versione {1})'],
     [/^Version (\S+)\. Les films, séries et affiches viennent de TMDB.*$/, "Version {1}. Movies, series and posters come from TMDB, availability from JustWatch. This app uses the TMDB API but is not endorsed or certified by TMDB.", 'Versión {1}. Las películas, series y carteles vienen de TMDB, y la disponibilidad de JustWatch. Esta app usa la API de TMDB, pero TMDB no la avala ni la certifica.', 'Versão {1}. Os filmes, séries e cartazes vêm do TMDB e a disponibilidade do JustWatch. Esta app usa a API do TMDB, mas não é apoiada nem certificada pelo TMDB.', 'Version {1}. Filme, Serien und Poster stammen von TMDB, die Verfügbarkeit von JustWatch. Diese App nutzt die TMDB-API, wird aber von TMDB weder unterstützt noch zertifiziert.', "Versione {1}. Film, serie e locandine vengono da TMDB, la disponibilità da JustWatch. Questa app usa l'API di TMDB ma non è approvata né certificata da TMDB."],
     [/^Couleur (#\w+)$/, 'Color {1}', 'Color {1}', 'Cor {1}', 'Farbe {1}', 'Colore {1}'],
+    [/^(.+) : (abonnement)$/, '{1}: {t2}', '{1}: {t2}', '{1}: {t2}', '{1}: {t2}', '{1}: {t2}'],
     [/^(.+) : (gratuit|payant), (.+)$/, '{1}: {t2}, {t3}', '{1}: {t2}, {t3}', '{1}: {t2}, {t3}', '{1}: {t2}, {t3}', '{1}: {t2}, {t3}'],
     [/^(.+?) \(([^()]+)\)$/, '{t1} ({2})', '{t1} ({2})', '{t1} ({2})', '{t1} ({2})', '{t1} ({2})', true]
   ];
