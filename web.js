@@ -1,6 +1,6 @@
 /* Version site : remplace la partie Windows de l'appli par le navigateur. */
 (() => {
-  const API = 'https://api.themoviedb.org/3', VERSION = '1.4.0';
+  const API = 'https://api.themoviedb.org/3', VERSION = '1.4.1';
   const get = k => { try { return localStorage.getItem(k); } catch { return null; } };
   const set = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
   const good = k => /^[\w.-]{20,400}$/.test(k || '');
@@ -9,6 +9,8 @@
   if (good(h)) set('mystream-cle', h);
   let key = good(h) ? h : get('mystream-cle') || '';
   if (location.hash) history.replaceState(null, '', location.pathname);
+  // Lien ouvert alors que le site l'était déjà : on recharge pour prendre la clé et nettoyer l'adresse.
+  addEventListener('hashchange', () => { if (location.hash) location.reload(); });
   const cache = new Map(), queue = []; let running = 0;
   const slot = () => new Promise(r => { if (running < 8) { running++; r(); } else queue.push(r); });
   const free = () => { const n = queue.shift(); if (n) n(); else running--; };

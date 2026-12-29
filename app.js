@@ -180,7 +180,8 @@ const pages = {
         const l = r.items.filter(t => !had.has(tkey(t))); l.forEach(t => had.add(tkey(t)));
         grid.insertAdjacentHTML('beforeend', l.map(t => card(t)).join(''));
         if (page === 1) {
-          $('#tot').textContent = r.total ? r.total.toLocaleString('fr-FR') + ' titres' : '';
+          // TMDB plafonne son compteur : au-delà, le chiffre ne veut rien dire.
+          $('#tot').textContent = r.total && r.total < 10000 ? r.total.toLocaleString('fr-FR') + ' titres' : '';
           const pool = l.filter(t => t.back && t.over && !D.seen[tkey(t)]).slice(0, 12), t = pool[Math.floor(Math.random() * pool.length)];
           if (t && $('#hero')) whereOf(t.type, t.id).then(w => { if (live()) $('#hero').innerHTML = hero(t, `<button class="btn main" data-open="${tkey(t)}">Plus d'infos</button>${listBtn(t)}${togBtn('seen', tkey(t))}`, w); });
         }
