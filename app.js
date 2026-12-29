@@ -3,10 +3,19 @@ const $ = s => document.querySelector(s);
 const view = $('#view');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const img = (p, w) => p ? `https://image.tmdb.org/t/p/${w}${p}` : '';
-const REGION = 'FR';
+// Pays : celui choisi dans les réglages, sinon celui du fuseau horaire de l'appareil (aucune position demandée).
+let REGION = 'FR', AUTO = 'FR', LANDS = [];
+const NAMES = new Intl.DisplayNames('fr', { type: 'region' });
+const land = c => { try { return NAMES.of(c); } catch { return c; } };
+function detect(codes) {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  for (const c of codes) { try { const l = new Intl.Locale('und-' + c); if ((l.getTimeZones ? l.getTimeZones() : l.timeZones || []).includes(tz)) return c; } catch {} }
+  const c = (navigator.language || '').split('-')[1]?.toUpperCase();
+  return codes.includes(c) ? c : 'FR';
+}
 
 // Données gardées sur le PC. plats : clés des plateformes cochées.
-let D = { plats: [], list: {}, seen: {}, likes: {}, nope: {}, notes: {}, hk: 'all', filt: { p: [], pl: [], g: [], e: '', d: '', x: [], open: false }, kind: 'movie', accent: '#ffb224', only: true, ready: false };
+let D = { plats: [], list: {}, seen: {}, likes: {}, nope: {}, notes: {}, hk: 'all', filt: { p: [], pl: [], g: [], e: '', d: '', x: [], open: false }, region: '', kind: 'movie', accent: '#ffb224', only: true, ready: false };
 let P = [];               // plateformes regroupées : {key,name,logo,ids,rank,extra,link}
 let byId = new Map();     // identifiant TMDB -> plateforme
 let hist = [], cur = null, token = 0;
@@ -22,7 +31,12 @@ const baseName = n => n.replace(/\s+(standard |basic )?with ads$/i, '').replace(
 // Boutiques où tout se loue ou s'achète : pas des abonnements, donc pas à cocher.
 const SHOP = /^(amazon video|google play|microsoft store|apple itunes|rakuten tv|youtube|premiere max)$|store|\bvod\b/i;
 async function loadPlats() {
-  const [a, b] = await Promise.all(['movie', 'tv'].map(t => ms.api('/watch/providers/' + t, { watch_region: REGION })));
+  if (!LANDS.length) {
+    LANDS = (await ms.api('/watch/providers/regions')).results.map(x => x.iso_3166_1);
+    AUTO = detect(LANDS); LANDS.sort((x, y) => land(x).localeCompare(land(y), 'fr'));
+  }
+  REGION = LANDS.includes(D.region) ? D.region : AUTO;
+  const [a, b, wa, wb] = await Promise.all([{ watch_region: REGION }, {}].flatMap(q => ['movie', 'tv'].map(t => ms.api('/watch/providers/' + t, q))));
   const m = new Map(); byId = new Map();
   for (const p of [...a.results, ...b.results]) {
     const name = baseName(p.provider_name), key = name.toLowerCase();
@@ -32,11 +46,32 @@ async function loadPlats() {
     g.rank = Math.min(g.rank, p.display_priorities?.[REGION] ?? p.display_priority ?? 999);
     byId.set(p.provider_id, g);
   }
+  // Plateformes qui n'existent que dans d'autres pays : regions donne, pour chaque pays, ses identifiants.
+  const w = new Map();
+  for (const p of [...wa.results, ...wb.results]) {
+    const name = baseName(p.provider_name), key = name.toLowerCase(), at = Object.keys(p.display_priorities || {});
+    if (m.has(key) || !at.length || SHOP.test(name) || /channel|cha[iî]ne/i.test(name)) continue;
+    let g = w.get(key);
+    if (!g) w.set(key, g = { key, name, logo: p.logo_path, ids: [], away: true, regions: {} });
+    if (!g.ids.includes(p.provider_id)) g.ids.push(p.provider_id);
+    for (const c of at) { g.regions[c] = g.regions[c] || []; if (!g.regions[c].includes(p.provider_id)) g.regions[c].push(p.provider_id); }
+  }
   P = [...m.values()].filter(p => !SHOP.test(p.name)).sort((x, y) => x.rank - y.rank);
+  W = [...w.values()].sort((x, y) => x.name.localeCompare(y.name, 'fr'));
   side();
 }
-const mine = () => P.filter(p => D.plats.includes(p.key));
-const myIds = () => mine().flatMap(p => p.ids).join('|');
+let W = [];
+const mine = () => [...P, ...W].filter(p => D.plats.includes(p.key));
+// Pays d'une plateforme étrangère : les grands d'abord, pour les noms et les recherches.
+const BIG = ['US', 'GB', 'CA', 'BE', 'CH', 'ES', 'DE', 'IT', 'JP'];
+const homes = p => Object.keys(p.regions).sort((a, b) => (BIG.indexOf(a) + 1 || 99) - (BIG.indexOf(b) + 1 || 99) || land(a).localeCompare(land(b), 'fr'));
+// TMDB ne cherche que dans un pays à la fois : on regroupe les plateformes par pays.
+function groups(l) {
+  const g = {};
+  for (const p of l) { const c = p.away ? homes(p)[0] : REGION; (g[c] = g[c] || []).push(...(p.away ? p.regions[c] : p.ids)); }
+  return Object.entries(g).map(([region, ids]) => ({ region, ids: ids.join('|') }));
+}
+const myIds = () => { const g = groups(mine()); return g.length ? g : [{ region: REGION, ids: '0' }]; };
 function side() { $('#mine').innerHTML = mine().slice(0, 12).map(p => `<img src="${img(p.logo, 'w92')}" title="${esc(p.name)}" alt="${esc(p.name)}">`).join(''); }
 
 // Où regarder un titre. all : une étiquette par plateforme, les siennes d'abord, puis le gratuit, puis le payant.
@@ -48,14 +83,31 @@ function where(wp) {
     if (!m.has(g.key)) m.set(g.key, { ...g, k: new Set() });
     m.get(g.key).k.add(k);
   }
-  const all = [...m.values()].map(g => {
+  const lab = g => {
     const h = x => g.k.has(x), free = h('free') || h('ads'), inc = free || h('flatrate');
     const how = h('free') ? 'sans abonnement' : h('ads') && !h('flatrate') ? 'avec pubs' : h('flatrate') ? 'abonnement' : h('rent') && h('buy') ? 'location ou achat' : h('rent') ? 'location' : 'achat';
     return { ...g, free: free && !(h('flatrate') && !h('free')), how, inc, mine: inc && D.plats.includes(g.key) };
-  }).sort((a, b) => (b.mine - a.mine) || (b.free - a.free) || (b.inc - a.inc));
+  }, all = [...m.values()].map(lab);
+  // Ses plateformes étrangères : on regarde dans leurs pays à elles.
+  for (const p of W) if (D.plats.includes(p.key)) for (const c of homes(p)) {
+    const o = wp?.results?.[c], k = new Set(['flatrate', 'free', 'ads'].filter(x => (o?.[x] || []).some(y => p.ids.includes(y.provider_id))));
+    if (k.size) { all.push({ ...lab({ ...p, k }), land: c }); break; }
+  }
+  all.sort((a, b) => (b.mine - a.mine) || (b.free - a.free) || (b.inc - a.inc));
   return { all, ok: all.filter(g => g.mine) };
 }
-const label = (g, long) => `<span class="lab ${g.mine ? 'mine' : ''}" title="${esc(`${g.name} : ${g.free ? 'gratuit' : 'payant'}, ${g.how}`)}"><img src="${img(g.logo, 'w92')}" alt=""><span class="nm">${esc(g.name)}</span><i class="${g.free ? 'fr' : ''}">${g.free ? 'Gratuit' : 'Payant'}${long ? ' · ' + g.how : ''}</i></span>`;
+const label = (g, long) => `<span class="lab ${g.mine ? 'mine' : ''}" title="${esc(`${g.name} : ${g.free ? 'gratuit' : 'payant'}, ${g.how}`)}"><img src="${img(g.logo, 'w92')}" alt=""><span class="nm">${esc(g.name)}</span><i class="${g.free ? 'fr' : ''}">${g.free ? 'Gratuit' : 'Payant'}${long ? ' · ' + g.how : ''}${g.land ? ' · ' + (long ? esc(land(g.land)) : g.land) : ''}</i></span>`;
+// Où c'est inclus ailleurs dans le monde, une ligne par plateforme : les siennes d'abord, puis les plus répandues.
+function abroad(wp) {
+  const m = new Map();
+  for (const [c, r] of Object.entries(wp?.results || {})) if (c !== REGION) for (const k of ['flatrate', 'free', 'ads']) for (const x of r[k] || []) {
+    const name = baseName(x.provider_name), key = name.toLowerCase();
+    if (/channel|cha[iî]ne/i.test(name)) continue;
+    if (!m.has(key)) m.set(key, { key, name, logo: x.logo_path, at: new Set(), paid: false });
+    const g = m.get(key); g.at.add(c); if (k === 'flatrate') g.paid = true;
+  }
+  return [...m.values()].sort((a, b) => D.plats.includes(b.key) - D.plats.includes(a.key) || b.at.size - a.at.size);
+}
 const labels = (w, n, long) => w.all.length ? w.all.slice(0, n).map(g => label(g, long)).join('') + (w.all.length > n ? `<span class="lab more">+${w.all.length - n}</span>` : '') : '<span class="lab none">Pas en streaming</span>';
 const whereOf = (type, id) => ms.api(`/${type}/${id}/watch/providers`).then(where).catch(() => where(null));
 
@@ -87,7 +139,13 @@ new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.nod
 const skel = n => `<div class="row sk">${'<div class="card"><div class="poster"></div></div>'.repeat(n)}</div>`;
 async function discover(type, extra = {}, ids = myIds()) {
   const q = { sort_by: 'popularity.desc', include_adult: 'false', ...extra };
-  if (ids) Object.assign(q, { watch_region: REGION, with_watch_providers: ids });
+  if (ids?.length > 1) {
+    const l = await Promise.all(ids.map(g => discover(type, extra, [g]))), had = new Set(), items = [];
+    for (let i = 0; i < 20; i++) for (const x of l) { const t = x.items[i]; if (t && !had.has(t.id)) { had.add(t.id); items.push(t); } }
+    return { items, pages: Math.max(...l.map(x => x.pages)), total: l.reduce((n, x) => n + x.total, 0) };
+  }
+  if (ids) Object.assign(q, { watch_region: ids[0].region, with_watch_providers: ids[0].ids });
+  if (q.page > 500) return { items: [], pages: 0, total: 0 };
   const r = await ms.api('/discover/' + type, q);
   return { items: r.results.map(x => norm(x, type)), pages: Math.min(r.total_pages, 500), total: r.total_results || 0 };
 }
@@ -140,7 +198,7 @@ async function filtered(extra = () => ({}), page = 1) {
     if (e) { if (e[2]) q[day + '.gte'] = e[2]; if (e[3]) q[day + '.lte'] = e[3]; }
     if (d) { q['with_runtime.gte'] = d[2] || 40; if (d[3]) q['with_runtime.lte'] = d[3]; }
     if (f.x.includes('top')) { q['vote_average.gte'] = 7; q['vote_count.gte'] = Math.max(q['vote_count.gte'] || 0, 100); }
-    if (pl.length || f.p.includes('abo')) reqs.push([type, q, pl.length ? pl.flatMap(p => p.ids).join('|') : myIds() || '0', '']);
+    if (pl.length || f.p.includes('abo')) reqs.push([type, q, pl.length ? groups(pl) : myIds(), '']);
     for (const [k, m, tag] of [['free', 'free|ads', 'Gratuit'], ['rent', 'rent|buy', 'À louer']]) if (f.p.includes(k)) reqs.push([type, { ...q, watch_region: REGION, with_watch_monetization_types: m }, '', tag]);
     if (!pl.length && !f.p.length) reqs.push([type, q, '', '']);
   }
@@ -287,32 +345,36 @@ const pages = {
     if (!live()) return;
     const t = { ...norm(x, type), dur: type === 'tv' ? `${x.number_of_seasons} saison${x.number_of_seasons > 1 ? 's' : ''}` : x.runtime ? `${Math.floor(x.runtime / 60)} h ${String(x.runtime % 60).padStart(2, '0')}` : '', gen: x.genres.map(g => g.name).join(', ') };
     store.set(k, t);
-    const w = where(x['watch/providers']);
+    const w = where(x['watch/providers']), far = abroad(x['watch/providers']);
     const v = (x.videos?.results || []).filter(v => v.site === 'YouTube' && /trailer|teaser/i.test(v.type)).sort((a, b) => (b.iso_639_1 === 'fr') - (a.iso_639_1 === 'fr') || (b.type === 'Trailer') - (a.type === 'Trailer'))[0];
     const cast = (x.credits?.cast || []).slice(0, 8).map(c => c.name).join(', ');
     const boss = type === 'tv' ? (x.created_by || []).map(c => c.name) : (x.credits?.crew || []).filter(c => c.job === 'Director').map(c => c.name);
     view.innerHTML = hero(t, `${v ? `<button class="btn" data-trailer="${esc(v.key)}">Bande-annonce</button>` : ''}${listBtn(t)}${togBtn('seen', k)}${togBtn('likes', k)}`)
-      + `<section class="rate"><h2>Ta note</h2>${stars(k)}<small>${D.notes[k] ? D.notes[k] + ' sur 5' : 'Clique sur une étoile'}</small></section><section><h2>Où le regarder</h2>${w.all.length ? `${w.ok.length ? '' : '<p class="lead">Pas dans tes applis, mais dispo ici :</p>'}<div class="labs">${labels(w, 99, true)}</div>` : '<p class="lead">Pas dispo en streaming en France pour le moment.</p>'}</section>
+      + `<section class="rate"><h2>Ta note</h2>${stars(k)}<small>${D.notes[k] ? D.notes[k] + ' sur 5' : 'Clique sur une étoile'}</small></section><section><h2>Où le regarder</h2>${w.all.length ? `${w.ok.length ? '' : '<p class="lead">Pas dans tes applis, mais dispo ici :</p>'}<div class="labs">${labels(w, 99, true)}</div>` : '<p class="lead">Pas dispo en streaming pour le moment (${land(REGION)}).</p>'}</section>
+      ${far.length ? `<section><details ${w.all.some(g => g.inc) ? '' : 'open'}><summary>Dans les autres pays (${far.length} plateforme${far.length > 1 ? 's' : ''})</summary><div class="far">${far.slice(0, 25).map(g => { const at = [...g.at].map(land).sort((a, b) => a.localeCompare(b, 'fr')); return `<div><img src="${img(g.logo, 'w92')}" alt=""><span><b>${esc(g.name)}</b> <i class="${g.paid ? '' : 'fr'}">${g.paid ? 'Payant' : 'Gratuit'}</i><small title="${esc(at.join(', '))}">${esc(at.slice(0, 5).join(', '))}${at.length > 5 ? ` et ${at.length - 5} autres pays` : ''}</small></span></div>`; }).join('')}</div></details></section>` : ''}
       ${t.over.length > 190 ? `<section style="max-width:72ch">${esc(t.over)}</section>` : ''}
       ${boss.length || cast ? `<section class="cast">${boss.length ? `<div><b>De</b> ${esc(boss.join(', '))}</div>` : ''}${cast ? `<div><b>Avec</b> ${esc(cast)}</div>` : ''}</section>` : ''}
       ${x.recommendations?.results.length ? `<section><h2>Dans le même genre</h2><div class="row">${x.recommendations.results.map(r => card(norm(r, type))).join('')}</div></section>` : ''}`;
   },
   async settings() {
-    const box = p => { const on = D.plats.includes(p.key); return `<div class="plat ${on ? 'on' : ''}"><label><input type="checkbox" data-plat="${esc(p.key)}" ${on ? 'checked' : ''}><img src="${img(p.logo, 'w92')}" alt=""><span>${esc(p.name)}</span></label></div>`; };
+    const box = p => { const on = D.plats.includes(p.key); return `<div class="plat ${on ? 'on' : ''}"><label><input type="checkbox" data-plat="${esc(p.key)}" ${on ? 'checked' : ''}><img src="${img(p.logo, 'w92')}" alt=""><span>${esc(p.name)}${p.away ? `<small>${esc(homes(p).slice(0, 3).map(land).join(', '))}${homes(p).length > 3 ? ` +${homes(p).length - 3}` : ''}</small>` : ''}</span></label></div>`; };
     const main = P.filter(p => !p.extra), ex = P.filter(p => p.extra);
     const cols = ['#ffb224', '#ff5d5d', '#4cc9f0', '#5ee08a', '#b794ff', '#ff8fc7'];
     view.innerHTML = `<div class="panel"><h1>Tes applis</h1><p class="lead">Coche celles que t'as. Les films et séries dispo dessus seront en couleur, les autres en gris avec l'appli où les trouver.</p>
       <label class="check"><input type="checkbox" id="only" ${D.only ? 'checked' : ''}> Dans Flow et Pour toi, proposer seulement ce qui est dans mes applis</label>
+      <label class="pays"><span>Ton pays</span><select id="pays"><option value="">Automatique (${esc(land(AUTO))})</option>${LANDS.map(c => `<option value="${c}" ${c === D.region ? 'selected' : ''}>${esc(land(c))}</option>`).join('')}</select></label>
       <div class="field"><input id="pf" type="search" placeholder="Trouver une plateforme" aria-label="Trouver une plateforme"></div>
       <div class="plats">${main.map(box).join('')}</div>
       ${ex.length ? `<details ${ex.some(p => D.plats.includes(p.key)) ? 'open' : ''}><summary>Chaînes en option chez Amazon, Apple… (${ex.length})</summary><div class="plats">${ex.map(box).join('')}</div></details>` : ''}
+      <details id="world" ${W.some(p => D.plats.includes(p.key)) ? 'open' : ''}><summary>Applis des autres pays (${W.length})</summary><p class="lead">Coche-les si tu y as accès. Leurs étiquettes indiqueront le pays. Certaines ne marchent que sur place.</p><div class="plats">${W.map(box).join('')}</div></details>
       ${D.ready ? '' : '<div class="acts"><button class="btn main" id="go">C\'est bon, on y va</button></div>'}
       ${D.ready ? `<div id="shbox" hidden><h2 class="head" style="margin-top:34px">Partager MyStream</h2><p class="lead">Copie un lien vers le site à envoyer à ta famille ou à tes potes. Chacun coche ses applis et a sa propre liste. Le lien contient la clé TMDB qui ouvre le catalogue : envoie-le seulement à des gens que tu connais.</p><div class="acts" style="margin:0 0 26px"><button class="btn main" id="share">Copier le lien</button></div></div>
       <h2 class="head">Couleur</h2><div class="chips">${cols.map(c => `<button class="sw ${c === D.accent ? 'on' : ''}" style="background:${c}" data-col="${c}" aria-label="Couleur ${c}"></button>`).join('')}</div>
       <h2 class="head">Clé TMDB</h2><p class="lead">${ms.web ? 'Elle est enregistrée dans ce navigateur.' : 'Elle est enregistrée et chiffrée sur ton PC.'}</p><div class="acts" style="margin:0"><button class="btn" id="chkey">Changer de clé</button></div>` : ''}
       <p class="foot">Version ${esc(version)}. Les films, séries et affiches viennent de TMDB, et les disponibilités de JustWatch. Cette appli utilise l'API de TMDB mais n'est ni approuvée ni certifiée par TMDB.</p></div>`;
     $('#only').onchange = e => { D.only = e.target.checked; save(); };
-    $('#pf').oninput = e => { const s = e.target.value.toLowerCase(); view.querySelectorAll('.plat').forEach(x => x.hidden = !x.textContent.toLowerCase().includes(s)); };
+    $('#pays').onchange = async e => { D.region = e.target.value; save(); try { await loadPlats(); } catch (x) { return toast(errText(x)); } if (cur.name === 'settings') redo(); toast(`Catalogue réglé sur : ${land(REGION)}`); };
+    $('#pf').oninput = e => { const s = e.target.value.toLowerCase(); if (s) view.querySelectorAll('.panel details').forEach(x => x.open = true); view.querySelectorAll('.plat').forEach(x => x.hidden = !x.textContent.toLowerCase().includes(s)); };
     if ($('#go')) $('#go').onclick = () => { if (!D.plats.length) return toast('Coche au moins une plateforme'); D.ready = true; save(); go('home'); };
     if ($('#share')) ms.siteUp().then(up => { if (up && $('#shbox')) $('#shbox').hidden = false; });
     if ($('#share')) $('#share').onclick = () => ms.share().then(() => toast('Lien copié, tu peux le coller où tu veux'), () => toast('Impossible de copier le lien'));

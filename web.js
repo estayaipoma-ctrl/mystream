@@ -1,6 +1,6 @@
 /* Version site : remplace la partie Windows de l'appli par le navigateur. */
 (() => {
-  const API = 'https://api.themoviedb.org/3', VERSION = '1.4.1';
+  const API = 'https://api.themoviedb.org/3', VERSION = '1.5.0';
   const get = k => { try { return localStorage.getItem(k); } catch { return null; } };
   const set = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
   const good = k => /^[\w.-]{20,400}$/.test(k || '');
