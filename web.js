@@ -1,6 +1,6 @@
 /* Version site : remplace la partie Windows de l'appli par le navigateur. */
 (() => {
-  const API = 'https://api.themoviedb.org/3', VERSION = '1.8.0';
+  const API = 'https://api.themoviedb.org/3', VERSION = '1.9.0';
   const get = k => { try { return localStorage.getItem(k); } catch { return null; } };
   const set = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
   const good = k => /^[\w.-]{20,400}$/.test(k || '');
@@ -44,13 +44,20 @@
     trailer: async k => { window.open('https://www.youtube.com/watch?v=' + encodeURIComponent(k), '_blank', 'noopener'); },
     tmdbSite: async () => { window.open('https://www.themoviedb.org/settings/api', '_blank', 'noopener'); },
     siteUp: async () => true,
-    cloud: async (method, project, id, w) => {
-      const u = new URL(`https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents/c/${id}`), o = { method };
+    cloud: async (method, project, doc, w = {}) => {
+      const u = new URL(`https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents/${doc}`), o = { method, headers: {} };
+      if (w.tok) o.headers.authorization = 'Bearer ' + w.tok;
       if (method === 'PATCH') {
         u.searchParams.set(w.at ? 'currentDocument.updateTime' : 'currentDocument.exists', w.at || 'false');
-        o.headers = { 'content-type': 'application/json' }; o.body = JSON.stringify({ fields: { d: { stringValue: w.d } } });
+        o.headers['content-type'] = 'application/json'; o.body = JSON.stringify({ fields: { d: { stringValue: w.d } } });
       }
       const r = await fetch(u, o); return { status: r.status, body: await r.json().catch(() => ({})) };
+    },
+    auth: async (kind, k, body, lang) => {
+      const re = kind === 'refresh', u = re ? 'https://securetoken.googleapis.com/v1/token?key=' : `https://identitytoolkit.googleapis.com/v1/accounts:${kind}?key=`;
+      const r = await fetch(u + encodeURIComponent(k), { method: 'POST', headers: re ? { 'content-type': 'application/x-www-form-urlencoded' } : { 'content-type': 'application/json', 'x-firebase-locale': lang },
+        body: re ? new URLSearchParams({ grant_type: 'refresh_token', ...body }).toString() : JSON.stringify(body) });
+      return { status: r.status, body: await r.json().catch(() => ({})) };
     },
     share: () => navigator.clipboard.writeText(location.origin + location.pathname + '#cle=' + encodeURIComponent(key)),
     restart: async () => location.reload(), onUpdate() {}

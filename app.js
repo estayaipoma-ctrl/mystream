@@ -446,16 +446,24 @@ const togBtn = (n, k) => `<button class="btn ${D[n][k] ? 'on' : ''}" data-tog="$
 const listBtn = t => { const k = tkey(t), on = D.list[k]; return `<button class="btn ${on ? 'on' : ''}" data-tog="list" data-k="${k}">${on ? 'Dans ma liste ✓' : 'Ma liste'}</button>`; };
 
 /* ---------- Compte facultatif ---------- */
-const accErr = e => ({ EXISTE: 'Ce compte existe déjà : clique sur « Se connecter ».', INCONNU: 'Pseudo ou mot de passe incorrect.', PLEIN: 'Ta liste est trop grosse pour être synchronisée.' }[e.message] || "Le compte ne répond pas. Vérifie ta connexion et réessaie.");
-const accState = () => ({ ok: 'Synchronisé', off: 'Pas synchronisé : nouvel essai dès que possible', full: 'Ta liste est trop grosse pour être synchronisée.', gone: 'Ce compte a été supprimé en ligne' }[Cloud.state] || 'Synchronisation…');
-const account = () => `<section class="acc"><h2>Compte (facultatif)</h2>${D.acc ? `<p>Connecté : <b data-raw>${esc(D.acc.name)}</b> · <span id="ast">${accState()}</span></p><div class="acts" style="margin:0"><button class="btn" id="aout">Se déconnecter</button><button class="btn" id="adel">Supprimer le compte</button></div>`
-  : `<p class="lead">Pour retrouver ta liste, tes notes et tes applis sur tous tes appareils. Sans compte, tout reste sur cet appareil.</p>
-  <form id="af"><input id="an" autocomplete="username" autocapitalize="none" maxlength="40" placeholder="Pseudo" aria-label="Pseudo"><input id="ap" type="password" autocomplete="current-password" maxlength="200" placeholder="Mot de passe (8 caractères minimum)" aria-label="Mot de passe"><label class="check"><input type="checkbox" id="as"> Afficher le mot de passe</label>
-  <div class="acts" style="margin:0"><button class="btn main" type="submit">Se connecter</button><button class="btn" type="button" id="anew">Créer un compte</button></div><p class="err" id="ae" role="alert"></p></form>
-  <p class="foot">Note bien ton mot de passe : sans e-mail, impossible de le récupérer. N'utilise pas celui d'un autre site.</p>`}</section>`;
+const accErr = e => /EMAIL_EXISTS/.test(e.message) ? 'Un compte existe déjà avec cet e-mail. Connecte-toi, ou utilise « Mot de passe oublié ? ».'
+  : /INVALID_LOGIN|EMAIL_NOT_FOUND|INVALID_PASSWORD/.test(e.message) ? 'E-mail ou mot de passe incorrect.'
+  : /INVALID_EMAIL|MISSING_EMAIL/.test(e.message) ? "Cette adresse e-mail n'est pas valide."
+  : /TOO_MANY|QUOTA/.test(e.message) ? "Trop d'essais. Attends un peu et réessaie."
+  : /WEAK_PASSWORD|PASSWORD_DOES_NOT/.test(e.message) ? 'Ce mot de passe est trop simple.'
+  : /TOO_OLD|RELOG/.test(e.message) ? 'Par sécurité, déconnecte-toi, reconnecte-toi, puis réessaie.'
+  : 'Le compte ne répond pas. Vérifie ta connexion et réessaie.';
+const accState = () => ({ ok: 'Synchronisé', off: 'Pas synchronisé : nouvel essai dès que possible', full: 'Ta liste est trop grosse pour être synchronisée.' }[Cloud.state] || 'Synchronisation…');
+const account = () => `<section class="acc"><h2>Compte (facultatif)</h2>${Cloud.in() ? `<p>Connecté : <b data-raw>${esc(D.acc.email)}</b> · <span id="ast">${accState()}</span></p><div class="acts" style="margin:0"><button class="btn" id="aout">Se déconnecter</button><button class="btn" id="apw">Changer de mot de passe</button><button class="btn" id="adel">Supprimer le compte</button></div>`
+  : `<p class="lead">${D.acc?.relog ? 'Ton mot de passe a changé ou ta connexion a expiré. Reconnecte-toi pour reprendre la synchronisation.' : D.old ? "Les comptes passent par e-mail maintenant, pour pouvoir récupérer un mot de passe oublié. Crée le tien : ta liste est toujours là." : 'Pour retrouver ta liste, tes notes et tes applis sur tous tes appareils. Sans compte, tout reste sur cet appareil.'}</p>
+  <form id="af" novalidate><input id="an" type="email" inputmode="email" autocomplete="username" autocapitalize="none" maxlength="200" placeholder="E-mail" aria-label="E-mail" value="${esc(D.acc?.email || '')}"><input id="ap" type="password" autocomplete="current-password" maxlength="200" placeholder="Mot de passe (8 caractères minimum)" aria-label="Mot de passe"><label class="check"><input type="checkbox" id="as"> Afficher le mot de passe</label>
+  <div class="acts" style="margin:0"><button class="btn main" type="submit">Se connecter</button><button class="btn" type="button" id="anew">Créer un compte</button><button class="btn" type="button" id="aforgot">Mot de passe oublié ?</button></div><p class="err" id="ae" role="alert"></p><p id="aok" role="status"></p></form>
+  <p class="foot">Ton e-mail sert seulement à te connecter et à récupérer ton mot de passe. La personne qui gère MyStream peut techniquement voir ton adresse et ta liste. N'utilise pas le mot de passe d'un autre site.</p>`}</section>`;
+const MAILED = "Si un compte existe avec cette adresse, un e-mail vient de partir. Regarde aussi dans les indésirables.";
 function accountWire() {
-  if (D.acc) {
+  if (Cloud.in()) {
     $('#aout').onclick = async () => { await Cloud.logout(); toast('Déconnecté. Ta liste reste sur cet appareil.'); redo(); };
+    $('#apw').onclick = async e => { e.target.disabled = true; try { await Cloud.reset(D.acc.email); toast('Un e-mail pour changer ton mot de passe vient de partir. Regarde aussi dans les indésirables.'); } catch (x) { toast(accErr(x)); e.target.disabled = false; } };
     let sure = false;
     $('#adel').onclick = async e => {
       if (!sure) { sure = true; e.target.textContent = 'Confirmer la suppression'; return; }
@@ -465,23 +473,31 @@ function accountWire() {
   }
   $('#as').onchange = e => { $('#ap').type = e.target.checked ? 'text' : 'password'; };
   const run = async f => {
-    const n = $('#an').value.trim(), p = $('#ap').value, bs = $('#af').querySelectorAll('button');
-    if (n.length < 2) return $('#ae').textContent = 'Choisis un pseudo.';
-    if (p.length < 8) return $('#ae').textContent = 'Il faut au moins 8 caractères dans le mot de passe.';
-    $('#ae').textContent = ''; bs.forEach(b => b.disabled = true);
-    try { await Cloud[f](n, p); side(); document.documentElement.style.setProperty('--a', D.accent); toast(f === 'create' ? 'Compte créé' : "C'est bon, tout est synchronisé"); if (cur.name === 'settings') redo(); }
-    catch (x) { if ($('#ae')) { $('#ae').textContent = accErr(x); bs.forEach(b => b.disabled = false); } }
+    const n = $('#an').value.trim(), p = $('#ap').value, bs = $('#af').querySelectorAll('button'), say = m => { $('#ae').textContent = m; };
+    $('#aok').textContent = '';
+    if (!/^\S+@\S+\.\S+$/.test(n)) return say("Cette adresse e-mail n'est pas valide.");
+    if (f !== 'reset' && !p) return say('Écris ton mot de passe.');
+    if (f === 'create' && p.length < 8) return say('Il faut au moins 8 caractères dans le mot de passe.');
+    say(''); bs.forEach(b => b.disabled = true);
+    try {
+      await Cloud[f](n, p);
+      if (f === 'reset') { if ($('#aok')) { $('#aok').textContent = MAILED; bs.forEach(b => b.disabled = false); } return; }
+      side(); document.documentElement.style.setProperty('--a', D.accent);
+      toast(f === 'create' ? "Compte créé. Un e-mail de confirmation t'attend." : "C'est bon, tu es connecté"); if (cur.name === 'settings') redo();
+    } catch (x) { if ($('#ae')) { say(accErr(x)); bs.forEach(b => b.disabled = false); } }
   };
   $('#af').onsubmit = e => { e.preventDefault(); run('login'); };
-  $('#anew').onclick = () => run('create');
+  $('#anew').onclick = () => run('create'); $('#aforgot').onclick = () => run('reset');
 }
 // Des changements sont arrivés d'un autre appareil : on rafraîchit les pages où ça se voit.
 Cloud.done = changed => {
   if (changed) { side(); document.documentElement.style.setProperty('--a', D.accent); if (['list', 'best', 'foryou'].includes(cur?.name)) redo(); }
+  if (Cloud.state === 'relog' && cur?.name === 'settings' && $('#ast')) return redo();
+  if (Cloud.state === 'relog') { Cloud.state = ''; toast('Reconnecte-toi dans les réglages pour reprendre la synchronisation.'); }
   if ($('#ast')) $('#ast').textContent = accState();
 };
-document.addEventListener('visibilitychange', () => { if (!document.hidden && D.acc && Date.now() - Cloud.last() > 30000) Cloud.sync().then(Cloud.done); });
-setInterval(() => { if (!document.hidden && D.acc && Date.now() - Cloud.last() > 120000) Cloud.sync().then(Cloud.done); }, 30000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Cloud.in() && Date.now() - Cloud.last() > 30000) Cloud.sync().then(Cloud.done); });
+setInterval(() => { if (!document.hidden && Cloud.in() && Date.now() - Cloud.last() > 120000) Cloud.sync().then(Cloud.done); }, 30000);
 
 /* ---------- Navigation ---------- */
 let version = '';
@@ -572,7 +588,8 @@ async function start() {
   document.documentElement.style.setProperty('--a', D.accent);
   if (!r.hasKey) return go('key');
   try { await loadPlats(); } catch (e) { if (e.message === 'CLE') return go('key'); view.innerHTML = empty('Oups, ça a coincé', errText(e), '<button class="btn main" data-retry>Réessayer</button>'); return; }
-  if (D.acc) { await Promise.race([Cloud.sync(), new Promise(r => setTimeout(r, 2500))]); side(); }
+  if (D.acc?.key && await Promise.race([Cloud.legacy(), new Promise(r => setTimeout(r, 4000))])) setTimeout(() => toast('Les comptes passent par e-mail maintenant : recrée le tien dans les réglages. Ta liste est toujours là.'), 1500);
+  if (Cloud.in()) { await Promise.race([Cloud.sync(), new Promise(r => setTimeout(r, 2500))]); side(); }
   go(D.ready ? 'home' : 'settings');
 }
 start();

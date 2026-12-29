@@ -1,36 +1,38 @@
-/* Compte facultatif. Le mot de passe ne quitte jamais l'appareil : il sert à calculer une adresse secrète
-   et une clé de chiffrement. En ligne, il n'y a qu'un bloc chiffré, sans pseudo ni e-mail. */
+/* Compte facultatif : connexion par e-mail avec Firebase (Google), liste rangée dans Firestore.
+   Les règles de la base ne laissent chacun lire et écrire que sa propre liste. */
 const Cloud = (() => {
   const PROJECT = 'mystream-1d5de';   // projet Firebase ; vide = compte désactivé
+  const KEY = 'AIzaSyAEkUNSE5gtZr0UFFg0Dq-ImelIhsyytiE';   // identifiant public du projet, pas un secret
   const COLL = ['list', 'seen', 'likes', 'nope', 'notes'], ONE = ['plats', 'accent', 'only'];
   const enc = new TextEncoder(), dec = new TextDecoder();
-  const hex = b => [...b].map(x => x.toString(16).padStart(2, '0')).join('');
   const b64 = b => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(s); };
   const un64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
   const pipe = async (b, S) => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(S)).arrayBuffer());
-  async function derive(name, pw) {
-    const k = await crypto.subtle.importKey('raw', enc.encode(pw.normalize('NFC')), 'PBKDF2', false, ['deriveBits']);
-    const b = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', iterations: 600000, salt: enc.encode('mystream|' + name.trim().toLowerCase().normalize('NFC')) }, k, 512));
-    return { name: name.trim(), id: hex(b.subarray(0, 32)), key: b64(b.subarray(32)) };
+  const zip = async o => b64(await pipe(enc.encode(JSON.stringify(o)), new CompressionStream('gzip')));
+  const unzip = async b => JSON.parse(dec.decode(await pipe(b, new DecompressionStream('gzip'))));
+
+  /* Connexion */
+  let tok = null;
+  async function auth(kind, body) {
+    let r; try { r = await ms.auth(kind, KEY, body, I18N.lang); } catch { throw new Error('CLOUD'); }
+    if (r.status === 200) return r.body;
+    throw new Error(String(r.body?.error?.message || 'CLOUD').split(' ')[0]);
   }
-  const aes = (acc, use) => crypto.subtle.importKey('raw', un64(acc.key), 'AES-GCM', false, [use]);
-  async function seal(acc, o) {
-    const iv = crypto.getRandomValues(new Uint8Array(12)), z = await pipe(enc.encode(JSON.stringify(o)), new CompressionStream('gzip'));
-    const c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await aes(acc, 'encrypt'), z)), r = new Uint8Array(12 + c.length);
-    r.set(iv); r.set(c, 12); return b64(r);
+  const keep = r => { tok = { id: r.idToken || r.id_token, end: Date.now() + (+(r.expiresIn || r.expires_in) - 90) * 1000 }; };
+  async function token() {
+    if (tok && Date.now() < tok.end) return tok.id;
+    try { const r = await auth('refresh', { refresh_token: D.acc.rt }); keep(r); D.acc.rt = r.refresh_token; return tok.id; }
+    catch (e) { if (/TOKEN_EXPIRED|USER_DISABLED|USER_NOT_FOUND|INVALID_REFRESH_TOKEN|INVALID_GRANT_TYPE|MISSING_REFRESH_TOKEN/.test(e.message)) throw new Error('RELOG'); throw new Error('CLOUD'); }
   }
-  async function open(acc, s) {
-    const b = un64(s), z = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.subarray(0, 12) }, await aes(acc, 'decrypt'), b.subarray(12)));
-    return JSON.parse(dec.decode(await pipe(z, new DecompressionStream('gzip'))));
-  }
-  async function get(id) {
-    const r = await ms.cloud('GET', PROJECT, id); if (r.status === 404) return null; if (r.status !== 200) throw new Error('CLOUD');
+  async function get() {
+    const r = await ms.cloud('GET', PROJECT, 'u/' + D.acc.uid, { tok: await token() }); if (r.status === 404) return null;
+    if (r.status === 401) tok = null; if (r.status !== 200) throw new Error('CLOUD');
     return { d: r.body.fields.d.stringValue, at: r.body.updateTime };
   }
-  // false : quelqu'un d'autre a écrit entre-temps, il faut relire.
-  async function put(id, d, at) {
+  // false : un autre appareil a écrit entre-temps, il faut relire.
+  async function put(d, at) {
     if (d.length > 890000) throw new Error('PLEIN');
-    const r = await ms.cloud('PATCH', PROJECT, id, { d, at }); if (r.status === 200) return true;
+    const r = await ms.cloud('PATCH', PROJECT, 'u/' + D.acc.uid, { d, at, tok: await token() }); if (r.status === 200) return true;
     if ([400, 409, 412].includes(r.status) && /FAILED_PRECONDITION|ALREADY_EXISTS|ABORTED|NOT_FOUND/.test(JSON.stringify(r.body))) return false;
     throw new Error('CLOUD');
   }
@@ -59,26 +61,54 @@ const Cloud = (() => {
     snap = flat(); return { mine, theirs };
   }
   let busy = null, timer, last = 0;
-  const A = { on: () => !!PROJECT, state: '', last: () => last };
+  const A = { on: () => !!PROJECT, state: '', last: () => last, in: () => !!(D.acc && D.acc.rt && !D.acc.relog) };
   A.sync = () => busy || (busy = (async () => {
-    const acc = D.acc; if (!acc || !PROJECT) return false; let changed = false;
+    const acc = D.acc; if (!A.in() || !PROJECT) return false; let changed = false;
     try {
       for (let i = 0; i < 4; i++) {
-        const r = await get(acc.id); if (!r) { A.state = 'gone'; return changed; }
-        const m = merge(await open(acc, r.d)); changed = changed || m.theirs;
+        const r = await get(), m = r ? merge(await unzip(un64(r.d))) : { mine: true, theirs: false }; changed = changed || m.theirs;
         if (D.acc !== acc) return changed;
-        if (!m.mine || await put(acc.id, await seal(acc, pack()), r.at)) { A.state = 'ok'; last = Date.now(); break; }
+        if (!m.mine || await put(await zip(pack()), r?.at)) { A.state = 'ok'; last = Date.now(); break; }
       }
-      if (changed) await ms.save(D);
-    } catch (e) { A.state = e.message === 'PLEIN' ? 'full' : 'off'; }
+      await ms.save(D);
+    } catch (e) {
+      A.state = { PLEIN: 'full', RELOG: 'relog' }[e.message] || 'off';
+      if (e.message === 'RELOG' && D.acc === acc) { acc.relog = true; await ms.save(D); }
+    }
     return changed;
   })().finally(() => { busy = null; }));
-  A.later = () => { stamp(); if (D.acc && PROJECT) { clearTimeout(timer); timer = setTimeout(() => A.sync().then(A.done), 2500); } };
+  A.later = () => { stamp(); if (A.in() && PROJECT) { clearTimeout(timer); timer = setTimeout(() => A.sync().then(A.done), 2500); } };
   A.done = () => {};
-  A.create = async (n, p) => { const acc = await derive(n, p); stamp(); for (const c of ONE) D.t[c] = Date.now(); if (await get(acc.id)) throw new Error('EXISTE'); if (!await put(acc.id, await seal(acc, pack()), null)) throw new Error('EXISTE'); D.acc = acc; A.state = 'ok'; last = Date.now(); await ms.save(D); };
-  A.login = async (n, p) => { const acc = await derive(n, p); if (!await get(acc.id)) throw new Error('INCONNU'); D.acc = acc; await A.sync(); if (A.state !== 'ok') { delete D.acc; throw new Error('CLOUD'); } await ms.save(D); };
-  A.logout = async () => { clearTimeout(timer); delete D.acc; A.state = ''; await ms.save(D); };
-  A.remove = async () => { const r = await ms.cloud('DELETE', PROJECT, D.acc.id); if (r.status !== 200) throw new Error('CLOUD'); await A.logout(); };
+  async function enter(r, email) {
+    if (busy) await busy; keep(r); D.acc = { email, uid: r.localId, rt: r.refreshToken };
+    await A.sync(); await ms.save(D);
+    if (D.old) { const o = D.old; await ms.cloud('DELETE', PROJECT, 'c/' + o, {}).then(x => { if (x.status === 200) delete D.old; }, () => {}); await ms.save(D); }
+  }
+  A.create = async (email, password) => {
+    const r = await auth('signUp', { email, password, returnSecureToken: true });
+    stamp(); for (const c of ONE) D.t[c] = Date.now();
+    auth('sendOobCode', { requestType: 'VERIFY_EMAIL', idToken: r.idToken }).catch(() => {});
+    await enter(r, email);
+  };
+  A.login = async (email, password) => enter(await auth('signInWithPassword', { email, password, returnSecureToken: true }), email);
+  A.reset = email => auth('sendOobCode', { requestType: 'PASSWORD_RESET', email });
+  A.logout = async () => { clearTimeout(timer); tok = null; delete D.acc; A.state = ''; await ms.save(D); };
+  A.remove = async () => {
+    const t = await token(), uid = D.acc.uid; await auth('delete', { idToken: t });
+    await ms.cloud('DELETE', PROJECT, 'u/' + uid, { tok: t }).catch(() => {}); await A.logout();
+  };
+  // Comptes « pseudo » de la 1.8.0 : on récupère leur liste chiffrée une dernière fois, puis on repasse par un e-mail.
+  A.legacy = async () => {
+    const o = D.acc; if (!o?.key) return false;
+    try {
+      const r = await ms.cloud('GET', PROJECT, 'c/' + o.id, {});
+      if (r.status === 200) {
+        const b = un64(r.body.fields.d.stringValue), k = await crypto.subtle.importKey('raw', un64(o.key), 'AES-GCM', false, ['decrypt']);
+        merge(await unzip(new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.subarray(0, 12) }, k, b.subarray(12)))));
+      } else if (r.status !== 404) return false;
+    } catch { return false; }
+    D.old = o.id; delete D.acc; await ms.save(D); return true;
+  };
   A.stamp = stamp;
   return A;
 })();
