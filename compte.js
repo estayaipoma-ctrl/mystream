@@ -1,7 +1,7 @@
 /* Compte facultatif. Le mot de passe ne quitte jamais l'appareil : il sert à calculer une adresse secrète
    et une clé de chiffrement. En ligne, il n'y a qu'un bloc chiffré, sans pseudo ni e-mail. */
 const Cloud = (() => {
-  const PROJECT = '';   // projet Firebase ; vide = compte désactivé
+  const PROJECT = 'mystream-1d5de';   // projet Firebase ; vide = compte désactivé
   const COLL = ['list', 'seen', 'likes', 'nope', 'notes'], ONE = ['plats', 'accent', 'only'];
   const enc = new TextEncoder(), dec = new TextDecoder();
   const hex = b => [...b].map(x => x.toString(16).padStart(2, '0')).join('');
