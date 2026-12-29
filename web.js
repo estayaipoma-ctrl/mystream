@@ -1,6 +1,6 @@
 /* Version site : remplace la partie Windows de l'appli par le navigateur. */
 (() => {
-  const API = 'https://api.themoviedb.org/3', VERSION = '1.6.1';
+  const API = 'https://api.themoviedb.org/3', VERSION = '1.7.0';
   const get = k => { try { return localStorage.getItem(k); } catch { return null; } };
   const set = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
   const good = k => /^[\w.-]{20,400}$/.test(k || '');
@@ -44,6 +44,14 @@
     trailer: async k => { window.open('https://www.youtube.com/watch?v=' + encodeURIComponent(k), '_blank', 'noopener'); },
     tmdbSite: async () => { window.open('https://www.themoviedb.org/settings/api', '_blank', 'noopener'); },
     siteUp: async () => true,
+    cloud: async (method, project, id, w) => {
+      const u = new URL(`https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents/c/${id}`), o = { method };
+      if (method === 'PATCH') {
+        u.searchParams.set(w.at ? 'currentDocument.updateTime' : 'currentDocument.exists', w.at || 'false');
+        o.headers = { 'content-type': 'application/json' }; o.body = JSON.stringify({ fields: { d: { stringValue: w.d } } });
+      }
+      const r = await fetch(u, o); return { status: r.status, body: await r.json().catch(() => ({})) };
+    },
     share: () => navigator.clipboard.writeText(location.origin + location.pathname + '#cle=' + encodeURIComponent(key)),
     restart: async () => location.reload(), onUpdate() {}
   };

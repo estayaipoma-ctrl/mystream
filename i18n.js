@@ -174,6 +174,41 @@ Valider|Confirm|Validar|Validar|Bestätigen|Conferma
 TMDB n'accepte pas cette clé. Recopie-la en entier et réessaie.|TMDB doesn't accept this key. Copy all of it and try again.|TMDB no acepta esta clave. Cópiala entera e inténtalo de nuevo.|O TMDB não aceita esta chave. Copia-a toda e tenta de novo.|TMDB akzeptiert diesen Schlüssel nicht. Kopier ihn ganz und versuch es noch mal.|TMDB non accetta questa chiave. Ricopiala per intero e riprova.
 Oups, ça a coincé|Oops, something went wrong|Vaya, algo ha fallado|Ups, algo correu mal|Ups, da hat was geklemmt|Ops, qualcosa è andato storto
 Noté, on passe au suivant|Got it, on to the next one|Anotado, vamos a la siguiente|Anotado, passamos ao seguinte|Notiert, weiter geht's|Segnato, passiamo al prossimo
+Au hasard|Random|Al azar|Ao acaso|Zufall|A caso
+Un autre au hasard|Another random one|Otra al azar|Outro ao acaso|Noch ein Zufallstitel|Un altro a caso
+Apparence|Appearance|Aspecto|Aspeto|Aussehen|Aspetto
+Sombre|Dark|Oscuro|Escuro|Dunkel|Scuro
+Clair|Light|Claro|Claro|Hell|Chiaro
+Comme l'appareil|Same as device|Como el dispositivo|Igual ao dispositivo|Wie das Gerät|Come il dispositivo
+Passer en mode sombre|Switch to dark mode|Pasar a modo oscuro|Mudar para modo escuro|Dunklen Modus einschalten|Passa alla modalità scura
+Passer en mode clair|Switch to light mode|Pasar a modo claro|Mudar para modo claro|Hellen Modus einschalten|Passa alla modalità chiara
+Compte (facultatif)|Account (optional)|Cuenta (opcional)|Conta (opcional)|Konto (optional)|Account (facoltativo)
+Pour retrouver ta liste, tes notes et tes applis sur tous tes appareils. Sans compte, tout reste sur cet appareil.|Get your list, ratings and apps on all your devices. Without an account, everything stays on this device.|Para tener tu lista, tus notas y tus apps en todos tus dispositivos. Sin cuenta, todo se queda en este dispositivo.|Para teres a tua lista, notas e apps em todos os dispositivos. Sem conta, tudo fica neste dispositivo.|Damit hast du deine Liste, Bewertungen und Apps auf allen Geräten. Ohne Konto bleibt alles auf diesem Gerät.|Per ritrovare lista, voti e app su tutti i tuoi dispositivi. Senza account, tutto resta su questo dispositivo.
+Pseudo|Username|Usuario|Nome de utilizador|Benutzername|Nome utente
+Mot de passe|Password|Contraseña|Palavra-passe|Passwort|Password
+Mot de passe (8 caractères minimum)|Password (at least 8 characters)|Contraseña (mínimo 8 caracteres)|Palavra-passe (mínimo 8 caracteres)|Passwort (mindestens 8 Zeichen)|Password (almeno 8 caratteri)
+Afficher le mot de passe|Show password|Mostrar la contraseña|Mostrar a palavra-passe|Passwort anzeigen|Mostra password
+Se connecter|Sign in|Iniciar sesión|Iniciar sessão|Anmelden|Accedi
+Créer un compte|Create account|Crear cuenta|Criar conta|Konto erstellen|Crea account
+Note bien ton mot de passe : sans e-mail, impossible de le récupérer. N'utilise pas celui d'un autre site.|Write your password down: without an email, it can't be recovered. Don't reuse one from another site.|Apunta tu contraseña: sin correo no se puede recuperar. No uses la de otro sitio.|Anota a palavra-passe: sem e-mail não dá para a recuperar. Não uses a de outro site.|Schreib dir dein Passwort auf: Ohne E-Mail lässt es sich nicht zurückholen. Nimm keins von einer anderen Seite.|Annota la password: senza e-mail non si può recuperare. Non usare quella di un altro sito.
+Connecté :|Signed in:|Sesión iniciada:|Sessão iniciada:|Angemeldet:|Connesso:
+Se déconnecter|Sign out|Cerrar sesión|Terminar sessão|Abmelden|Esci
+Supprimer le compte|Delete account|Eliminar la cuenta|Eliminar a conta|Konto löschen|Elimina account
+Confirmer la suppression|Confirm deletion|Confirmar eliminación|Confirmar eliminação|Löschen bestätigen|Conferma eliminazione
+Synchronisé|Synced|Sincronizado|Sincronizado|Synchronisiert|Sincronizzato
+Synchronisation…|Syncing…|Sincronizando…|A sincronizar…|Wird synchronisiert…|Sincronizzazione…
+Pas synchronisé : nouvel essai dès que possible|Not synced: will retry soon|Sin sincronizar: se reintentará pronto|Não sincronizado: nova tentativa em breve|Nicht synchronisiert: neuer Versuch folgt|Non sincronizzato: riprovo appena possibile
+Ce compte a été supprimé en ligne|This account was deleted online|Esta cuenta se eliminó en línea|Esta conta foi eliminada online|Dieses Konto wurde online gelöscht|Questo account è stato eliminato online
+Ta liste est trop grosse pour être synchronisée.|Your list is too big to sync.|Tu lista es demasiado grande para sincronizarla.|A tua lista é demasiado grande para sincronizar.|Deine Liste ist zu groß zum Synchronisieren.|La tua lista è troppo grande da sincronizzare.
+Ce compte existe déjà : clique sur « Se connecter ».|This account already exists: click “Sign in”.|Esta cuenta ya existe: pulsa «Iniciar sesión».|Esta conta já existe: clica em «Iniciar sessão».|Dieses Konto gibt es schon: Klick auf „Anmelden“.|Questo account esiste già: clicca su «Accedi».
+Pseudo ou mot de passe incorrect.|Wrong username or password.|Usuario o contraseña incorrectos.|Nome de utilizador ou palavra-passe incorretos.|Benutzername oder Passwort falsch.|Nome utente o password errati.
+Le compte ne répond pas. Vérifie ta connexion et réessaie.|The account isn't responding. Check your connection and try again.|La cuenta no responde. Revisa tu conexión e inténtalo de nuevo.|A conta não responde. Verifica a ligação e tenta de novo.|Das Konto antwortet nicht. Prüf deine Verbindung und versuch es noch mal.|L'account non risponde. Controlla la connessione e riprova.
+Choisis un pseudo.|Choose a username.|Elige un usuario.|Escolhe um nome de utilizador.|Wähl einen Benutzernamen.|Scegli un nome utente.
+Il faut au moins 8 caractères dans le mot de passe.|The password needs at least 8 characters.|La contraseña necesita al menos 8 caracteres.|A palavra-passe precisa de pelo menos 8 caracteres.|Das Passwort braucht mindestens 8 Zeichen.|La password deve avere almeno 8 caratteri.
+Compte créé|Account created|Cuenta creada|Conta criada|Konto erstellt|Account creato
+C'est bon, tout est synchronisé|All set, everything is synced|Listo, todo está sincronizado|Está tudo sincronizado|Fertig, alles ist synchronisiert|Fatto, è tutto sincronizzato
+Déconnecté. Ta liste reste sur cet appareil.|Signed out. Your list stays on this device.|Sesión cerrada. Tu lista se queda en este dispositivo.|Sessão terminada. A tua lista fica neste dispositivo.|Abgemeldet. Deine Liste bleibt auf diesem Gerät.|Disconnesso. La tua lista resta su questo dispositivo.
+Compte supprimé. Ta liste reste sur cet appareil.|Account deleted. Your list stays on this device.|Cuenta eliminada. Tu lista se queda en este dispositivo.|Conta eliminada. A tua lista fica neste dispositivo.|Konto gelöscht. Deine Liste bleibt auf diesem Gerät.|Account eliminato. La tua lista resta su questo dispositivo.
 Maintenant|Now|Ahora|Agora|Jetzt|Adesso
 `;
   // Textes avec une partie qui change. {1}, {2}… : morceaux capturés ; {t1} : morceau traduit à son tour.

@@ -15,12 +15,20 @@ function detect(codes) {
 }
 
 // Données gardées sur le PC. plats : clés des plateformes cochées.
-let D = { plats: [], list: {}, seen: {}, likes: {}, nope: {}, notes: {}, hk: 'all', filt: { p: [], pl: [], g: [], e: '', d: '', x: [], open: false }, region: '', lang: '', kind: 'movie', accent: '#ffb224', only: true, ready: false };
+let D = { plats: [], list: {}, seen: {}, likes: {}, nope: {}, notes: {}, hk: 'all', filt: { p: [], pl: [], g: [], e: '', d: '', x: [], open: false }, theme: 'dark', region: '', lang: '', kind: 'movie', accent: '#ffb224', only: true, ready: false };
 let P = [];               // plateformes regroupées : {key,name,logo,ids,rank,extra,link}
 let byId = new Map();     // identifiant TMDB -> plateforme
 let hist = [], cur = null, token = 0;
 
-const save = () => ms.save(D).catch(() => toast("Impossible d'enregistrer tes données"));
+const save = () => { Cloud.later(); return ms.save(D).catch(() => toast("Impossible d'enregistrer tes données")); };
+const lightOS = matchMedia('(prefers-color-scheme: light)');
+function theme() {
+  const l = D.theme === 'light' || (D.theme === 'auto' && lightOS.matches);
+  document.documentElement.classList.toggle('light', l);
+  const b = $('#sun'); b.textContent = l ? '☾' : '☀'; b.title = l ? 'Passer en mode sombre' : 'Passer en mode clair'; b.setAttribute('aria-label', b.title);
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = l ? '#f3f5f8' : '#0d1117';
+}
+lightOS.addEventListener('change', theme);
 let tt; function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 4200); }
 const errText = e => e.message === 'CLE' ? "Ta clé TMDB n'est pas acceptée. Vérifie-la dans les réglages."
   : e.message === 'RESEAU' ? "Pas de réponse d'Internet. Vérifie ta connexion et réessaie." : "Le catalogue n'a pas répondu. Réessaie dans un instant.";
@@ -170,7 +178,7 @@ function filtBar() {
   const f = D.filt, n = nFilt();
   const c = (k, v, txt, on) => `<button class="chip ${on ? 'on' : ''}" aria-pressed="${!!on}" data-f="${k}" data-v="${esc(v)}">${esc(txt)}</button>`;
   const grp = (h, l) => `<div class="fg"><b>${h}</b><div class="chips">${l}</div></div>`;
-  return `<div class="fbar"><button class="btn ${n ? 'on' : ''}" data-f="open" aria-expanded="${f.open}">Filtres${n ? ` (${n})` : ''}<span>${f.open ? '▴' : '▾'}</span></button>${n ? '<button class="btn" data-f="clear">Tout effacer</button>' : ''}</div>
+  return `<div class="fbar"><button class="btn ${n ? 'on' : ''}" data-f="open" aria-expanded="${f.open}">Filtres${n ? ` (${n})` : ''}<span>${f.open ? '▴' : '▾'}</span></button>${n ? '<button class="btn" data-f="clear">Tout effacer</button>' : ''}<button class="btn" data-rnd="cat">Au hasard</button></div>
   ${f.open ? `<div class="fpan">${grp('Prix', FP.map(x => c('p', x[0], x[1], f.p.includes(x[0]))).join(''))}
     ${mine().length ? grp('Mes applis', mine().map(p => c('pl', p.key, p.name, f.pl.includes(p.key))).join('')) : ''}
     ${grp('Genres', FG.filter(x => f.g.includes(x[0]) || kinds().some(t => gid(x, t))).map(x => c('g', x[0], x[0], f.g.includes(x[0]))).join(''))}
@@ -306,7 +314,7 @@ const pages = {
     const seen = Object.values(D.seen).reverse();
     if (D.lsort === 'note') seen.sort((a, b) => (D.notes[tkey(b)] || 0) - (D.notes[tkey(a)] || 0));
     const by = `<div class="chips"><button class="chip ${D.lsort === 'note' ? '' : 'on'}" data-ls="date">Derniers ajoutés</button><button class="chip ${D.lsort === 'note' ? 'on' : ''}" data-ls="note">Mes mieux notés</button></div>`;
-    view.innerHTML = sec('À regarder', Object.values(D.list).reverse()) + sec("J'adore", Object.values(D.likes).reverse()) + sec('Déjà vus', seen, seen.length > 1 ? by : '') || empty('Ta liste est vide', 'Ouvre un film ou une série et clique sur « Ma liste » pour le garder ici.', '<button class="btn main" data-go="home">Voir le catalogue</button>');
+    view.innerHTML = sec('À regarder', Object.values(D.list).reverse(), Object.keys(D.list).length > 1 ? '<div class="chips"><button class="btn main" data-rnd="list">Au hasard</button></div>' : '') + sec("J'adore", Object.values(D.likes).reverse()) + sec('Déjà vus', seen, seen.length > 1 ? by : '') || empty('Ta liste est vide', 'Ouvre un film ou une série et clique sur « Ma liste » pour le garder ici.', '<button class="btn main" data-go="home">Voir le catalogue</button>');
   },
   // --- 3. Quelle appli vaut le coup, selon les titres « À regarder »
   async best(arg, live) {
@@ -340,7 +348,7 @@ const pages = {
     const l = [...got.filter(x => x.w.ok.length), ...got.filter(x => !x.w.ok.length)];
     view.innerHTML = `<p class="lead">En couleur : dans tes applis. En gris : ailleurs, avec l'étiquette de l'appli où c'est dispo.</p><div class="grid">${l.map(x => card(x.t)).join('')}</div>`;
   },
-  async title({ k }, live) {
+  async title({ k, rnd }, live) {
     const [type, id] = k.split(':');
     view.innerHTML = '<div class="hero"></div>' + skel(7);
     const x = await api(`/${type}/${id}`, { append_to_response: 'videos,credits,recommendations,watch/providers', include_video_language: I18N.lang + ',en' });
@@ -351,7 +359,7 @@ const pages = {
     const v = (x.videos?.results || []).filter(v => v.site === 'YouTube' && /trailer|teaser/i.test(v.type)).sort((a, b) => (b.iso_639_1 === I18N.lang) - (a.iso_639_1 === I18N.lang) || (b.type === 'Trailer') - (a.type === 'Trailer'))[0];
     const cast = (x.credits?.cast || []).slice(0, 8).map(c => c.name).join(', ');
     const boss = type === 'tv' ? (x.created_by || []).map(c => c.name) : (x.credits?.crew || []).filter(c => c.job === 'Director').map(c => c.name);
-    view.innerHTML = hero(t, `${v ? `<button class="btn" data-trailer="${esc(v.key)}">Bande-annonce</button>` : ''}${listBtn(t)}${togBtn('seen', k)}${togBtn('likes', k)}`)
+    view.innerHTML = hero(t, `${rnd ? `<button class="btn main" data-rnd="${rnd}">Un autre au hasard</button>` : ''}${v ? `<button class="btn" data-trailer="${esc(v.key)}">Bande-annonce</button>` : ''}${listBtn(t)}${togBtn('seen', k)}${togBtn('likes', k)}`)
       + `<section class="rate"><h2>Ta note</h2>${stars(k)}<small>${D.notes[k] ? D.notes[k] + ' sur 5' : 'Clique sur une étoile'}</small></section><section><h2>Où le regarder</h2>${w.all.length ? `${w.ok.length ? '' : '<p class="lead">Pas dans tes applis, mais dispo ici :</p>'}<div class="labs">${labels(w, 99, true)}</div>` : '<p class="lead">Pas dispo en streaming pour le moment (${land(REGION)}).</p>'}</section>
       ${far.length ? `<section><details ${w.all.some(g => g.inc) ? '' : 'open'}><summary>Dans les autres pays (${far.length} plateforme${far.length > 1 ? 's' : ''})</summary><div class="far">${far.slice(0, 25).map(g => { const at = [...g.at].sort((a, b) => (BIG.indexOf(a) + 1 || 99) - (BIG.indexOf(b) + 1 || 99) || land(a).localeCompare(land(b), I18N.lang)); return `<div><img src="${img(g.logo, 'w92')}" alt=""><span><b>${esc(g.name)}</b> <i class="${g.paid ? 'ab' : 'fr'}">${g.paid ? 'Abonnement' : 'Gratuit'}</i><small>${at.slice(0, 4).map(c => `<span class="ct1" data-raw>${flag(c)}${esc(land(c))}</span>`).join('')}${at.length > 4 ? `<span title="${esc(at.slice(4).map(land).join(', '))}">et ${at.length - 4} autres pays</span>` : ''}</small></span></div>`; }).join('')}</div></details></section>` : ''}
       ${t.over.length > 190 ? `<section style="max-width:72ch">${esc(t.over)}</section>` : ''}
@@ -366,6 +374,9 @@ const pages = {
       <label class="check"><input type="checkbox" id="only" ${D.only ? 'checked' : ''}> Dans Flow et Pour toi, proposer seulement ce qui est dans mes applis</label>
       <label class="pays"><span>Ton pays</span>${flag(REGION)}<select id="pays"><option value="">Automatique (${esc(land(AUTO))})</option>${LANDS.map(c => `<option value="${c}" ${c === D.region ? 'selected' : ''}>${esc(land(c))}</option>`).join('')}</select></label>
       <label class="pays"><span>Langue</span><select id="lang"><option value="">Automatique (${I18N.LANGS[I18N.auto]})</option>${Object.entries(I18N.LANGS).map(([c, n]) => `<option data-raw value="${c}" ${c === D.lang ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <label class="pays"><span>Apparence</span><select id="theme">${[['dark', 'Sombre'], ['light', 'Clair'], ['auto', "Comme l'appareil"]].map(x => `<option value="${x[0]}" ${x[0] === D.theme ? 'selected' : ''}>${x[1]}</option>`).join('')}</select></label>
+      ${Cloud.on() ? account() : ''}
+      <h2 class="head" style="margin-top:26px">Mes applis</h2>
       <div class="field"><input id="pf" type="search" placeholder="Trouver une plateforme" aria-label="Trouver une plateforme"></div>
       <div class="plats">${main.map(box).join('')}</div>
       ${ex.length ? `<details ${ex.some(p => D.plats.includes(p.key)) ? 'open' : ''}><summary>Chaînes en option chez Amazon, Apple… (${ex.length})</summary><div class="plats">${ex.map(box).join('')}</div></details>` : ''}
@@ -376,6 +387,8 @@ const pages = {
       <h2 class="head">Clé TMDB</h2><p class="lead">${ms.web ? 'Elle est enregistrée dans ce navigateur.' : 'Elle est enregistrée et chiffrée sur ton PC.'}</p><div class="acts" style="margin:0"><button class="btn" id="chkey">Changer de clé</button></div>` : ''}
       <p class="foot">Version ${esc(version)}. Les films, séries et affiches viennent de TMDB, et les disponibilités de JustWatch. Cette appli utilise l'API de TMDB mais n'est ni approuvée ni certifiée par TMDB.</p></div>`;
     $('#only').onchange = e => { D.only = e.target.checked; save(); };
+    $('#theme').onchange = e => { D.theme = e.target.value; theme(); save(); };
+    if (Cloud.on()) accountWire();
     $('#lang').onchange = async e => { D.lang = e.target.value; await save(); location.reload(); };
     $('#pays').onchange = async e => { D.region = e.target.value; save(); try { await loadPlats(); } catch (x) { return toast(errText(x)); } if (cur.name === 'settings') redo(); toast(`Catalogue réglé sur : ${land(REGION)}`); };
     $('#pf').oninput = e => { const s = e.target.value.toLowerCase(); if (s) view.querySelectorAll('.panel details').forEach(x => x.open = true); view.querySelectorAll('.plat').forEach(x => x.hidden = !x.textContent.toLowerCase().includes(s)); };
@@ -398,6 +411,23 @@ const pages = {
     $('#ks').onclick = ok; $('#k').onkeydown = e => { if (e.key === 'Enter') ok(); };
   }
 };
+// Au hasard : dans sa liste (ce qu'il peut regarder d'abord), ou dans le catalogue en respectant les filtres.
+async function lucky(from, not) {
+  let l;
+  if (from === 'list') {
+    const all = await withWhere(Object.values(D.list)), rest = all.filter(x => tkey(x.t) !== not), got = rest.length ? rest : all, ok = got.filter(x => x.w.ok.length);
+    l = (ok.length ? ok : got).map(x => x.t);
+  } else {
+    const q = () => ({ 'vote_count.gte': 50 }), f = await filtered(q);
+    const p = 1 + Math.floor(Math.random() * Math.min(f.pages, 60));
+    l = (p > 1 ? await filtered(q, p) : f).items.filter(t => !D.seen[tkey(t)] && !D.nope[tkey(t)]);
+    if (!l.length) l = f.items;
+  }
+  if (l.length > 1) l = l.filter(t => tkey(t) !== not);
+  if (!l.length) return toast(from === 'list' ? 'Ta liste est vide' : 'Rien avec ces filtres');
+  const t = l[Math.floor(Math.random() * l.length)]; store.set(tkey(t), { ...store.get(tkey(t)), ...t });
+  return go('title', { k: tkey(t), rnd: from }, cur.arg?.rnd ? {} : undefined);
+}
 async function filteredNew(live) {
   const el = $('#new');
   try {
@@ -414,6 +444,44 @@ function hero(t, acts, w) {
 const TOG = { list: ['Ma liste', 'Dans ma liste ✓'], seen: ['Déjà vu', 'Déjà vu ✓'], likes: ["J'adore", "J'adore ✓"] };
 const togBtn = (n, k) => `<button class="btn ${D[n][k] ? 'on' : ''}" data-tog="${n}" data-k="${k}">${TOG[n][D[n][k] ? 1 : 0]}</button>`;
 const listBtn = t => { const k = tkey(t), on = D.list[k]; return `<button class="btn ${on ? 'on' : ''}" data-tog="list" data-k="${k}">${on ? 'Dans ma liste ✓' : 'Ma liste'}</button>`; };
+
+/* ---------- Compte facultatif ---------- */
+const accErr = e => ({ EXISTE: 'Ce compte existe déjà : clique sur « Se connecter ».', INCONNU: 'Pseudo ou mot de passe incorrect.', PLEIN: 'Ta liste est trop grosse pour être synchronisée.' }[e.message] || "Le compte ne répond pas. Vérifie ta connexion et réessaie.");
+const accState = () => ({ ok: 'Synchronisé', off: 'Pas synchronisé : nouvel essai dès que possible', full: 'Ta liste est trop grosse pour être synchronisée.', gone: 'Ce compte a été supprimé en ligne' }[Cloud.state] || 'Synchronisation…');
+const account = () => `<section class="acc"><h2>Compte (facultatif)</h2>${D.acc ? `<p>Connecté : <b data-raw>${esc(D.acc.name)}</b> · <span id="ast">${accState()}</span></p><div class="acts" style="margin:0"><button class="btn" id="aout">Se déconnecter</button><button class="btn" id="adel">Supprimer le compte</button></div>`
+  : `<p class="lead">Pour retrouver ta liste, tes notes et tes applis sur tous tes appareils. Sans compte, tout reste sur cet appareil.</p>
+  <form id="af"><input id="an" autocomplete="username" autocapitalize="none" maxlength="40" placeholder="Pseudo" aria-label="Pseudo"><input id="ap" type="password" autocomplete="current-password" maxlength="200" placeholder="Mot de passe (8 caractères minimum)" aria-label="Mot de passe"><label class="check"><input type="checkbox" id="as"> Afficher le mot de passe</label>
+  <div class="acts" style="margin:0"><button class="btn main" type="submit">Se connecter</button><button class="btn" type="button" id="anew">Créer un compte</button></div><p class="err" id="ae" role="alert"></p></form>
+  <p class="foot">Note bien ton mot de passe : sans e-mail, impossible de le récupérer. N'utilise pas celui d'un autre site.</p>`}</section>`;
+function accountWire() {
+  if (D.acc) {
+    $('#aout').onclick = async () => { await Cloud.logout(); toast('Déconnecté. Ta liste reste sur cet appareil.'); redo(); };
+    let sure = false;
+    $('#adel').onclick = async e => {
+      if (!sure) { sure = true; e.target.textContent = 'Confirmer la suppression'; return; }
+      try { await Cloud.remove(); toast('Compte supprimé. Ta liste reste sur cet appareil.'); redo(); } catch (x) { toast(accErr(x)); }
+    };
+    return;
+  }
+  $('#as').onchange = e => { $('#ap').type = e.target.checked ? 'text' : 'password'; };
+  const run = async f => {
+    const n = $('#an').value.trim(), p = $('#ap').value, bs = $('#af').querySelectorAll('button');
+    if (n.length < 2) return $('#ae').textContent = 'Choisis un pseudo.';
+    if (p.length < 8) return $('#ae').textContent = 'Il faut au moins 8 caractères dans le mot de passe.';
+    $('#ae').textContent = ''; bs.forEach(b => b.disabled = true);
+    try { await Cloud[f](n, p); side(); document.documentElement.style.setProperty('--a', D.accent); toast(f === 'create' ? 'Compte créé' : "C'est bon, tout est synchronisé"); if (cur.name === 'settings') redo(); }
+    catch (x) { if ($('#ae')) { $('#ae').textContent = accErr(x); bs.forEach(b => b.disabled = false); } }
+  };
+  $('#af').onsubmit = e => { e.preventDefault(); run('login'); };
+  $('#anew').onclick = () => run('create');
+}
+// Des changements sont arrivés d'un autre appareil : on rafraîchit les pages où ça se voit.
+Cloud.done = changed => {
+  if (changed) { side(); document.documentElement.style.setProperty('--a', D.accent); if (['list', 'best', 'foryou'].includes(cur?.name)) redo(); }
+  if ($('#ast')) $('#ast').textContent = accState();
+};
+document.addEventListener('visibilitychange', () => { if (!document.hidden && D.acc && Date.now() - Cloud.last() > 30000) Cloud.sync().then(Cloud.done); });
+setInterval(() => { if (!document.hidden && D.acc && Date.now() - Cloud.last() > 120000) Cloud.sync().then(Cloud.done); }, 30000);
 
 /* ---------- Navigation ---------- */
 let version = '';
@@ -441,6 +509,8 @@ document.addEventListener('click', async e => {
   const d = b.dataset;
   if (d.go) return go(d.go);
   if (b.id === 'back') return goBack();
+  if (b.id === 'sun') { D.theme = document.documentElement.classList.contains('light') ? 'dark' : 'light'; theme(); save(); if (cur.name === 'settings') redo(); return; }
+  if (d.rnd) { b.disabled = true; try { await lucky(d.rnd, cur.arg?.k); } catch (x) { toast(errText(x)); } b.disabled = false; return; }
   if (d.k && b.parentElement.id === 'kind' && cur.name === 'home') { D.hk = d.k; if (d.k !== 'all') D.kind = d.k; save(); return go('home', undefined, {}); }
   if (d.k && b.parentElement.id === 'kind') { D.kind = d.k; save(); return go(cur.name, cur.arg, {}); }
   if (d.open) return go('title', { k: d.open });
@@ -498,10 +568,11 @@ async function start() {
   for (const k of ['linked', 'clips', 'sh', 'dry', 'auto', 'mute']) delete D[k];
   if (D.ver && D.ver !== version) setTimeout(() => toast(`MyStream s'est mise à jour (version ${version})`), 1500);
   if (D.ver !== version) { D.ver = version; save(); }
-  I18N.set(D.lang);
+  I18N.set(D.lang); theme(); Cloud.stamp();
   document.documentElement.style.setProperty('--a', D.accent);
   if (!r.hasKey) return go('key');
   try { await loadPlats(); } catch (e) { if (e.message === 'CLE') return go('key'); view.innerHTML = empty('Oups, ça a coincé', errText(e), '<button class="btn main" data-retry>Réessayer</button>'); return; }
+  if (D.acc) { await Promise.race([Cloud.sync(), new Promise(r => setTimeout(r, 2500))]); side(); }
   go(D.ready ? 'home' : 'settings');
 }
 start();
